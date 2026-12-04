@@ -9,6 +9,7 @@ Everything that is true but too long for the front page.
 - [Changing the key](#changing-the-key)
 - [Setlist and playback](#setlist-and-playback)
 - [The control panel](#the-control-panel)
+- [The OBS overlay](#the-obs-overlay)
 - [Engines, in detail](#engines-in-detail)
 - [Verification log](#verification-log)
 - [Testing on hardware](MAC-TEST.md)
@@ -166,6 +167,11 @@ the ready stems with zero separation latency.
   (`pkill -f demucs.separate`).
 - Each song's stems go in a folder of its own, `stems/<song id>/`, so two files with the same
   name never share one. Songs separated by 0.2.0 or older keep the paths recorded in the queue.
+- A song's title can be changed and an artist added under its **⋯** button, แก้ชื่อเพลงและศิลปิน. An
+  empty title goes back to the file's name. Each is one line of up to 200 characters.
+- The same sheet moves a song: เล่นเป็นเพลงถัดไป (play next), เลื่อนขึ้น and เลื่อนลง. Waiting songs
+  are separated in the order of the list.
+- ลองแยกใหม่ (retry) sets a failed song waiting again where it is, with its name and wanted key.
 - Playback of a ready item replaces the capture source, so the panel is playing the file
   rather than your system audio; stop it to go back.
 - Stems stream from disk block by block with the stdlib `wave` module — nothing loads a whole
@@ -201,6 +207,44 @@ the ready stems with zero separation latency.
   curl -H "Content-Type: application/json" -d '{}' http://127.0.0.1:8765/api/panic
   ```
 
+  The calls, including those that edit and reorder the queue, are listed at the top of
+  `karaokelive/ui.py`.
+
+## The OBS overlay
+
+While the panel runs, add a **Browser** source in OBS with the URL `http://127.0.0.1:8765/overlay`,
+set its size to your canvas, 1920×1080 or 1080×1920, and put it above the camera. One card is
+drawn in a corner and the rest of the source stays transparent.
+
+| what is on | the card shows |
+|:--|:--|
+| nothing, or no news from the panel for 3 s | nothing |
+| a queued song | on yellow, the key it sounds in and the shift; title, artist, `จากต้นฉบับ …` (the original key) when shifted, `กำลังเปลี่ยนเป็น …` while a new key is being rendered, the next ready song, the position |
+| live sound | the current key (a new one has to last 3 s), `เสียงสด`, chord and BPM |
+
+The card grows with a 16:9 source at least 960 px wide and with a 9:16 one at least 480 px wide.
+In other shapes, a landscape source of at least 1280×600 gets it at its 1920×1080 size, and a tall
+one at least 960 px high gets the vertical card, narrowed to fit. Anything smaller, such as a
+1000×200 strip made for 0.2, gets a compact card without the artist, the next song and the
+position, shrunk to fit if need be.
+
+Options go in the address, joined with `&`, as in `/overlay?pos=bl&y=420&next=0`:
+
+| option | effect |
+|:--|:--|
+| `pos=tl` · `tr` · `bl` · `br` | the corner; `tl` (top left) is the default |
+| `x=`, `y=` | distance from that corner, in pixels of the source (0–4000) |
+| `scale=1.2` | size of the card, up to 4 |
+| `label=` | a line of your own inside the card |
+| `next=0`, `time=0` | no next song, no position bar |
+| `bpm=0`, `chord=0` | no BPM, no chord on live sound |
+| `simple=1` | all of artist, next song, position, BPM and chord left out |
+
+**Moving the card.** Either use `pos`, `x` and `y`, or drag the whole source on the OBS canvas,
+keeping its size; the transparent part may hang over the edge. On a vertical stream the phone app
+that your viewers use may put your channel's name or its buttons over a corner: look at the stream
+on a phone, then pick another corner or distance, for example `?pos=tl&y=360`.
+
 ## Engines, in detail
 
 **`center`** — `out = gain * (mix − k * highpassed(mid))`. Subtracting only the high-passed
@@ -233,5 +277,6 @@ quality for latency.
 | Key change, band split | split and recombined without shifting | −106 dB error |
 
 **Not verified yet**, because the project was built on a headless Linux box: real audio
-devices, the demucs weights, the microphone, and how the key change sounds on real recordings.
+devices, the demucs weights, the microphone, the overlay inside OBS (tried in headless Chromium
+only), and how the key change sounds on real recordings.
 `karaokelive doctor` and [MAC-TEST.md](MAC-TEST.md) are for the machine that will prove those.

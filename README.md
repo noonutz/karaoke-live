@@ -21,8 +21,8 @@
 ## What it does
 
 - **Live vocal removal** from any app, such as a browser or Spotify: no added latency with the `center` and `channel` engines, about 2.5 s with the ML engine, `demucs`.
-- **Key, Camelot code, BPM and chord** from live sound, in the control panel and on a transparent overlay for OBS.
-- **A setlist** that splits queued songs into four stems in the background; while you sing, cut the drums, loop four bars or set the vocal level.
+- **Key, Camelot code, BPM and chord** from live sound in the control panel, and the key, chord and BPM on a transparent overlay for OBS.
+- **A setlist** that splits queued songs into four stems in the background; name and reorder them, and while you sing, cut the drums, loop four bars or set the vocal level.
 - **Key change to fit your range:** −12 to +12 semitones from the command line, −6 to +6 in the panel, even while the song plays.
 - **`karaokelive doctor`** checks an installation step by step and writes a report.
 - **Runs on your computer:** no cloud service, no audio uploaded. The panel listens on `127.0.0.1` unless you change `--host`, and refuses requests from other web pages; `demucs` downloads its model weights on first use.
@@ -42,7 +42,7 @@ A virtual cable is a driver that hands the sound of one program to another.
 ### Install
 
 ```bash
-git clone --branch v0.2.1 https://github.com/noonutz/karaoke-live
+git clone --branch v0.3.0 https://github.com/noonutz/karaoke-live
 cd karaoke-live
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
@@ -52,8 +52,8 @@ pip install -e ".[live]"         # live audio
 For the setlist and the `demucs` engine, also run `pip install -e ".[ml]"`: a large download
 (PyTorch and Demucs).
 
-Without a clone: `pip install "karaoke-live[live] @ git+https://github.com/noonutz/karaoke-live@v0.2.1"`.
-Leave out `--branch v0.2.1` to follow `master`.
+Without a clone: `pip install "karaoke-live[live] @ git+https://github.com/noonutz/karaoke-live@v0.3.0"`.
+Leave out `--branch v0.3.0` to follow `master`.
 
 ### First run
 
@@ -103,6 +103,9 @@ its controls: **เสียงนักร้องต้นฉบับ** (the
 a song starts at 0 and the panel remembers your choice), **ตัดกลอง** (drum cut) and **วน 4 ห้อง**
 (loop four bars).
 
+A song's **⋯** button changes its title and artist (**แก้ชื่อเพลงและศิลปิน**) and moves it: **เล่นเป็นเพลงถัดไป**
+(play next), **เลื่อนขึ้น** / **เลื่อนลง** (up / down).
+
 ### Sing in your key
 
 ```bash
@@ -129,15 +132,18 @@ The เสียงสด tab shows the key in large type, whether the song fits
   <img src="docs/live-sound.png" alt="The live sound tab on the demo signal: the detected key in large type, a stop button, the vocal cut and the devices in use" width="900">
 </p>
 
-In OBS, add a Browser Source at `http://127.0.0.1:8765/overlay`, size 1000×200. Append
-`?scale=1.6` to enlarge it, or `?simple=1` to hide BPM and chord.
+In OBS, add a Browser Source at `http://127.0.0.1:8765/overlay` with the size of your canvas,
+1920×1080 or 1080×1920, above the camera. It shows one card in the top left corner, and nothing
+while nothing is on. Append `?pos=bl` for another corner (`tl`, `tr`, `bl`, `br`), `?scale=1.2` to
+enlarge the card, or `?simple=1` to leave out the artist, next song, position, BPM and chord.
+[All options and how to move the card](docs/GUIDE.md#the-obs-overlay).
 
 <p align="center">
-  <img src="docs/overlay.png" alt="The overlay twice: on live sound with key, BPM and chord; on a queued song shifted by −2 with its new key" width="780">
+  <img src="docs/overlay.png" alt="The overlay on a 1920×1080 canvas over a drawn camera picture: a card in the top left with the key Gm on yellow, two semitones down from Am, the song's title and artist, the next song and the position; sample data" width="780">
 </p>
 
-Top: live sound. Bottom: a queued song moved down two semitones. A queued song shows the BPM
-measured when it was separated; chords are shown for live sound only.
+Above: a queued song moved down two semitones, over a drawing that stands in for the camera. With
+live sound the card shows the current key, chord and BPM.
 
 ## How it works
 
@@ -182,7 +188,7 @@ Measured on a Linux machine without audio hardware; method in the
 | Limiter | +12 dB over full scale comes out at **exactly 1.0**; ten 512-frame blocks are bit-identical to one of 5120 |
 | Key change, pitch | tones 41–880 Hz within **0.3 cents** of the target (synthetic) |
 | Key change, timing | 120 short hits: energy centre moves at most **2.7 ms** at −2 and **14.5 ms** at −12 (synthetic) |
-| Test suite | **308 tests**, no internet and no audio device; numpy and ffmpeg only |
+| Test suite | **341 tests**, no internet and no audio device; numpy and ffmpeg only |
 
 **Not verified yet:** real audio devices, the demucs weights, the microphone, the overlay inside
 OBS, the panel on a real phone or in Safari and Firefox, and how the key change sounds on real
