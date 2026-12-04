@@ -26,12 +26,12 @@ SCENES = ("songs", "empty", "error", "no_devices", "no_library")
 #: The queue as it opens: title, status, seconds, key, mode, bpm, sung range
 #: (MIDI), wanted shift, whether the shift follows the singer's range.
 _SONGS = (
-    ("ร่มเหลืองกับรถเที่ยวดึก", "ready", 216.0, "A", "minor", 92.0, 50.0, 74.0, -2, True),
-    ("ลมเช้าบนดาดฟ้าสีมิ้นต์", "ready", 252.0, "C", "major", 104.0, 50.0, 69.0, 0, False),
-    ("หมอนข้างของนักบินอวกาศ", "ready", 198.0, "E", "minor", 80.0, 47.0, 73.0, -1, False),
-    ("จดหมายจากตลาดน้ำ", "rendering", 224.0, "G", "major", 96.0, 48.0, 69.0, 0, False),
-    ("ฝนแรกที่สถานีปลายทาง", "failed", 205.0, None, None, None, None, None, 0, False),
-    ("แมวส้มบนรั้วบ้านเช่า", "pending", 189.0, "D", "minor", 88.0, 49.0, 70.0, 0, False),
+    ("ร่มเหลืองกับรถเที่ยวดึก", "ready", 216.0, "A", "minor", 92.0, 50.0, 74.0, -2, True, "วงป้ายรถเมล์"),
+    ("ลมเช้าบนดาดฟ้าสีมิ้นต์", "ready", 252.0, "C", "major", 104.0, 50.0, 69.0, 0, False, "กระถางใบเล็ก"),
+    ("หมอนข้างของนักบินอวกาศ", "ready", 198.0, "E", "minor", 80.0, 47.0, 73.0, -1, False, "ดาวเทียมหลงทาง"),
+    ("จดหมายจากตลาดน้ำ", "rendering", 224.0, "G", "major", 96.0, 48.0, 69.0, 0, False, "เรือพายสีคราม"),
+    ("ฝนแรกที่สถานีปลายทาง", "failed", 205.0, None, None, None, None, None, 0, False, None),
+    ("แมวส้มบนรั้วบ้านเช่า", "pending", 189.0, "D", "minor", 88.0, 49.0, 70.0, 0, False, None),
 )
 #: The song whose key shift is shown as still rendering.
 _HELD_SHIFT = "หมอนข้างของนักบินอวกาศ"
@@ -92,12 +92,13 @@ class DemoStage:
             return held
 
     def _item(self, folder: Path, number: int, song: tuple) -> Item:
-        title, status, seconds, key, mode, bpm, low, high, shift, auto = song
+        (title, status, seconds, key, mode, bpm, low, high, shift, auto,
+         artist) = song
         source = folder / f"{title}.mp3"
         source.touch()  # a file that is there but is not audio
         item = Item(id=_stable_id(str(source)), title=title, source=str(source),
                     status=status, added_at=float(number), duration_s=seconds,
-                    transpose=shift, auto_fit=auto)
+                    transpose=shift, auto_fit=auto, artist=artist)
         if status == "ready":
             item.stems = _silent_stems(folder / item.id)
             item.bpm, item.key, item.mode = bpm, key, mode
@@ -140,7 +141,7 @@ class DemoStage:
 
     # -- pretend separation -------------------------------------------
     def run(self) -> None:
-        """Start "separating" the oldest waiting song, unless one is under way."""
+        """Start "separating" the next waiting song, unless one is under way."""
         with self._lock:
             if self._work is None:
                 self._next()
