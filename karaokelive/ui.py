@@ -886,6 +886,7 @@ class ControlPanel:
                 msg = f"เริ่มเล่นไม่สำเร็จ: {type(exc).__name__}"
                 self._fail(msg)
                 return 400, {"error": msg, "devices": self.device_lists()}
+        self.api_queue_stop()  # one source at a time: live replaces the queue
         self._engine_failures = 0  # per-run counter (see _engine_failure)
         with self._lock:
             self._state.update({
@@ -1295,10 +1296,11 @@ class ControlPanel:
                     return 400, {"error": "อ่านความยาวเพลงไม่ได้ กรุณาลองใหม่อีกครั้ง"}
                 player = FilePlayer(self, item.id, item.title, item.instrumental,
                                     duration_s, self.demo, output)
-            # Switch to file playback first (the live engine is bypassed, so
-            # the vocal level drops to 0): the player thread only advances a
-            # `now_playing` row that already exists, so the state must be in
-            # place before `start()` lets the thread tick.
+            # Switch to file playback first: the player thread only advances
+            # a `now_playing` row that already exists, so the state must be
+            # in place before `start()` lets the thread tick. The live
+            # `vocal_level` is left alone; a queued song has its own vocal
+            # fader (`stems.vocals`).
             self.stop_audio()
             range_fit = self._item_range_fit(item, shift)
             key = self._item_key(item, shift)
@@ -1307,7 +1309,6 @@ class ControlPanel:
                     "tempo": _item_tempo(item),
                     "chord": None,  # chords are only heard on live sound
                     "running": False,
-                    "vocal_level": 0.0,
                     "error": None,
                     "now_playing": {"id": item.id, "title": item.title,
                                     "position_s": 0.0,

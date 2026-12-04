@@ -73,5 +73,26 @@ class ReadoutTests(_SourceBase):
         self.assertIsNone(state["chord"])
 
 
+class HandoverTests(_SourceBase):
+    def test_the_live_vocal_cut_survives_a_queued_song(self):
+        item_id = self.song()
+        self.start_panel()
+        self.call("/api/config", {"vocal_level": 0.7})
+        self.call("/api/queue/play", {"id": item_id})
+        self.assertEqual(self.state()["vocal_level"], 0.7)
+        self.assertEqual(self.call("/api/queue/stop", {})["vocal_level"], 0.7)
+
+    def test_starting_live_sound_ends_the_queued_song(self):
+        item_id = self.song(bpm=96.0)
+        self.start_panel()
+        self.call("/api/queue/play", {"id": item_id})
+        state = self.call("/api/start", {})
+        self.assertTrue(state["running"])
+        self.assertIsNone(state["now_playing"])
+        self.assertFalse(state["stems"]["available"])
+        self.assertNotEqual(state["key"].get("source"), "item")
+        self.assertNotEqual((state["tempo"] or {}).get("source"), "item")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
