@@ -172,6 +172,18 @@ def _demo_range_fit() -> dict:
             "message": fit.message, "approximate": False}
 
 
+def _item_tempo(item) -> dict | None:
+    """`state["tempo"]` for a queued song: what was measured when it was
+    separated, or `None` when there is no usable figure."""
+    try:
+        bpm = float(item.bpm)
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(bpm) and bpm > 0):
+        return None
+    return {"bpm": bpm, "confidence": None, "source": "item"}
+
+
 def _range_fit_payload(song_low: float, song_high: float,
                        profile: Profile | None = None) -> dict | None:
     """Fit dict for the panel state, or `None` when no profile is set."""
@@ -1206,10 +1218,10 @@ class ControlPanel:
         with self._jobs_lock:
             return any(job["state"] == "rendering" for job in self._jobs.values())
 
-    def _drop_item_key_locked(self) -> None:
-        """Forget a key that belonged to a song no longer playing."""
+    def _drop_item_readouts_locked(self) -> None:
+        """Forget the key and tempo of a song that is no longer playing."""
         if self._state["key"].get("source") == "item":
-            self._state["key"] = _empty_key()
+            self._state.update(key=_empty_key(), tempo=None, chord=None)
 
     def api_queue_play(self, body: dict) -> tuple[int, dict]:
         """Play a `ready` item; live engine is bypassed.
@@ -1292,6 +1304,8 @@ class ControlPanel:
             key = self._item_key(item, shift)
             with self._lock:
                 self._state.update({
+                    "tempo": _item_tempo(item),
+                    "chord": None,  # chords are only heard on live sound
                     "running": False,
                     "vocal_level": 0.0,
                     "error": None,
@@ -1317,7 +1331,7 @@ class ControlPanel:
                 self._state["now_playing"] = None
                 self._state["stems"] = _empty_stems()
                 self._state["error"] = error
-                self._drop_item_key_locked()
+                self._drop_item_readouts_locked()
             return 400, {"error": error}
         if stem_paths is not None and item.transpose != shift:
             self._request_shift(item.id)  # original key until it is ready
@@ -1430,7 +1444,7 @@ class ControlPanel:
             self._state["now_playing"] = None
             self._state["stems"] = _empty_stems()
             self._state["meters"] = {"in_db": MIN_DB, "out_db": MIN_DB}
-            self._drop_item_key_locked()
+            self._drop_item_readouts_locked()
         return 200, self.snapshot()
 
     @staticmethod
@@ -1470,7 +1484,7 @@ class ControlPanel:
                 return True  # superseded or stopped; let the driver exit
             if finished:
                 self._state["now_playing"] = None
-                self._drop_item_key_locked()
+                self._drop_item_readouts_locked()
                 if self._player is player:
                     self._player = None
             else:
@@ -1507,7 +1521,7 @@ class ControlPanel:
             ended = finished and not loop
             if ended:
                 self._state["now_playing"] = None
-                self._drop_item_key_locked()
+                self._drop_item_readouts_locked()
         if ended:
             with self._lock:
                 player = self._player

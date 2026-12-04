@@ -128,8 +128,8 @@ In OBS, add a Browser Source at `http://127.0.0.1:8765/overlay`, size 1000×200.
   <img src="docs/overlay.png" alt="The overlay twice: on live sound with key, BPM and chord; on a queued song shifted by −2 with its new key" width="780">
 </p>
 
-Top: live sound. Bottom: a queued song moved down two semitones. BPM and chord are measured on
-live sound only.
+Top: live sound. Bottom: a queued song moved down two semitones. A queued song shows the BPM
+measured when it was separated; chords are shown for live sound only.
 
 ## How it works
 
