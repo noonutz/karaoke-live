@@ -54,7 +54,7 @@ body{font-family:Anuphan,"Noto Sans Thai",system-ui,sans-serif;color:var(--ink);
 
 /* a vertical canvas */
 .portrait .name{font-size:calc(104 * var(--u))}
-.portrait .plate{min-width:0;max-width:none}
+.portrait .plate{min-width:calc(400 * var(--u));max-width:none}
 .portrait .title{font-size:calc(52 * var(--u));-webkit-line-clamp:3}
 .portrait .artist{font-size:calc(40 * var(--u))}
 .portrait .sub{font-size:calc(36 * var(--u));flex-wrap:wrap;row-gap:0;white-space:normal}
@@ -195,11 +195,19 @@ function fit() {
     $("keybox").hidden ? "" : $("keybox").textContent, $("rail").hidden, $("sub").hidden].join("|");
   if (sign === fitted) return;
   fitted = sign;
-  ov.style.setProperty("--u", layout.unit + "px");
-  if (layout.kind !== "small" || !card.offsetHeight) return;
-  // a source smaller than the card: shrink to fit, never crop
-  const k = Math.min(1, layout.width / card.offsetWidth, layout.height / card.offsetHeight);
-  if (k < 1) ov.style.setProperty("--u", layout.unit * k + "px");
+  // A card that does not fit its room (a small source, a large ?scale or ?x)
+  // is made smaller, never cut off. Outside a small source it stops at 40%, so
+  // an offset past the edge does not shrink it to nothing.
+  let unit = layout.unit;
+  const floor = layout.kind === "small" ? 0 : unit * 0.4;
+  ov.style.setProperty("--u", unit + "px");
+  for (let pass = 0; pass < 3 && card.offsetHeight; pass++) {
+    const k = Math.min(1, card.clientWidth / Math.max(1, card.scrollWidth - 1),
+      layout.height / card.offsetHeight);
+    if (k >= 1 || unit <= floor) break;
+    unit = Math.max(floor, unit * k);
+    ov.style.setProperty("--u", unit + "px");
+  }
 }
 
 /* ---------------- drawing ---------------- */
