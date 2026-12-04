@@ -1,0 +1,306 @@
+"""Offline pitch shifting through ffmpeg (numpy + ffmpeg only).
+
+Two methods:
+
+* ``resample`` (default) -- ``asetrate`` + ``aresample`` moves pitch and speed
+  together, ``atempo`` puts the speed back. Every ffmpeg build has it.
+* ``rubberband`` -- the ``rubberband`` filter, only in builds compiled with
+  librubberband (Homebrew's plain ``ffmpeg`` is not one). On ffmpeg 8 it makes
+  some sustained notes wobble, which is why it is not the default.
+
+Both filters move the audio in time by an amount that depends on the ratio
+(tens of milliseconds), and ffmpeg does not report it, so it is measured: a
+train of short bursts goes through the same filter chain once per (method,
+semitones, sample rate) and the middle of the spread of their energy centroids
+is undone. What remains is the filter's own jitter: usually under 5 ms, more on
+some material, mostly when shifting up.
+
+Limits of ``atempo``: its 40 ms window cannot hold enough cycles of very low
+notes, so below about 80 Hz the pitch can be off by a few percent.
+"""
+from __future__ import annotations
+
+import functools
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+import numpy as np
+
+from . import audio_io
+from .stem_player import STEMS
+
+#: Semitones accepted by the command line and by this module.
+CLI_RANGE = (-12, 12)
+#: Semitones offered by the panel (larger shifts sound artificial).
+PANEL_RANGE = (-6, 6)
+
+Method = Literal["rubberband", "resample"]
+METHODS = ("resample", "rubberband")
+
+#: Sample rate of the shifted stem files (what `StemPlayer` plays).
+STEM_RATE = 48000
+
+#: Silence added on both sides so the filters never start or end on content.
+_PAD_S = 0.5
+
+_SHIFT_DIR_RE = re.compile(r"^transpose_([+-]\d{1,2})$")
+_publish_lock = threading.Lock()
+
+
+@dataclass(frozen=True)
+class Shifted:
+    """One pitch-shift result."""
+
+    samples: np.ndarray  # same shape as the input
+    method: Method | None  # None when semitones == 0 (ffmpeg not called)
+
+
+def check_semitones(semitones: int) -> int:
+    """`semitones` as an int within `CLI_RANGE`; Thai `ValueError` otherwise."""
+    if isinstance(semitones, bool) or not isinstance(semitones, (int, np.integer)):
+        raise ValueError("จำนวน semitone ต้องเป็นจำนวนเต็ม")
+    low, high = CLI_RANGE
+    if not low <= semitones <= high:
+        raise ValueError(f"เลื่อนคีย์ได้ตั้งแต่ {low} ถึง +{high} semitone "
+                         f"(ได้ {int(semitones):+d})")
+    return int(semitones)
+
+
+@functools.lru_cache(maxsize=None)
+def has_rubberband() -> bool:
+    """Whether this ffmpeg has the ``rubberband`` filter (probed once)."""
+    try:
+        listing = subprocess.run(
+            [audio_io._ffmpeg(), "-hide_banner", "-filters"],
+            capture_output=True, text=True, check=True).stdout
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        return False
+    return any(line.split()[1:2] == ["rubberband"]
+               for line in listing.splitlines())
+
+
+def shift(samples: np.ndarray, sample_rate: int, semitones: int,
+          method: Method = "resample") -> Shifted:
+    """Shift `samples` by `semitones`, keeping length and timing.
+
+    `samples` is float audio shaped ``(frames,)`` or ``(frames, channels)``;
+    the result has the same shape. ``semitones == 0`` returns a copy without
+    calling ffmpeg. Raises a Thai `ValueError` for a shift outside
+    `CLI_RANGE`, an unknown method, or ``rubberband`` on an ffmpeg without it,
+    and a Thai `RuntimeError` when ffmpeg fails.
+    """
+    semitones = check_semitones(semitones)
+    if method not in METHODS:
+        raise ValueError(f"ไม่รู้จักวิธีเลื่อนคีย์ {method!r} "
+                         f"(เลือกจาก: {', '.join(METHODS)})")
+    audio = np.asarray(samples, dtype=np.float32)
+    if semitones == 0:
+        return Shifted(audio.copy(), None)
+    if method == "rubberband" and not has_rubberband():
+        raise ValueError(
+            "ffmpeg ตัวนี้ไม่มี filter rubberband — ใช้ --method resample "
+            "หรือติดตั้ง ffmpeg ที่มี librubberband (Homebrew: สูตร ffmpeg-full)")
+    if audio.size == 0:
+        return Shifted(audio.copy(), method)
+    frames = audio if audio.ndim == 2 else audio[:, None]
+    delay = _delay_frames(method, semitones, int(sample_rate))
+    out = _filtered(frames, int(sample_rate), method, semitones, delay)
+    return Shifted(out.reshape(audio.shape), method)
+
+
+# -- ffmpeg ------------------------------------------------------------------
+
+def _filter_chain(method: str, semitones: int, sample_rate: int) -> str:
+    ratio = 2.0 ** (semitones / 12.0)
+    if method == "rubberband":
+        return f"rubberband=pitch={ratio:.12f}"
+    claimed = int(round(sample_rate * ratio))
+    return (f"asetrate={claimed},aresample={sample_rate},"
+            f"atempo={sample_rate / claimed:.12f}")
+
+
+def _filtered(frames: np.ndarray, sample_rate: int, method: str,
+              semitones: int, delay: int) -> np.ndarray:
+    """Run `(frames, channels)` audio through the filter, `delay` undone.
+
+    `delay` is how many frames late (negative: early) the filter puts things.
+    """
+    length, channels = frames.shape
+    pad = int(sample_rate * _PAD_S)
+    silence = np.zeros((pad, channels), dtype=np.float32)
+    padded = np.ascontiguousarray(
+        np.concatenate([silence, frames, silence]), dtype="<f4")
+    raw_format = ["-f", "f32le", "-ar", str(sample_rate), "-ac", str(channels)]
+    proc = subprocess.run(
+        [audio_io._ffmpeg(), "-v", "error", *raw_format, "-i", "-",
+         "-af", _filter_chain(method, semitones, sample_rate),
+         *raw_format, "-"],
+        input=padded.tobytes(), capture_output=True)
+    if proc.returncode != 0:
+        tail = proc.stderr.decode("utf-8", "replace").strip().splitlines()[-5:]
+        raise RuntimeError("ffmpeg เลื่อนคีย์ไม่สำเร็จ: "
+                           + (" / ".join(tail) or f"exit {proc.returncode}"))
+    wet = np.frombuffer(proc.stdout, dtype="<f4")
+    wet = wet[:len(wet) // channels * channels].reshape(-1, channels)
+    start = max(0, pad + delay)
+    out = np.zeros((length, channels), dtype=np.float32)
+    piece = wet[start:start + length]
+    out[:len(piece)] = piece
+    return out
+
+
+# -- time calibration ---------------------------------------------------------
+
+def _calibration_train(sample_rate: int) -> tuple[np.ndarray, list[int]]:
+    """Mono bursts (noise, high, low, mid) at uneven spacing, and their starts."""
+    rng = np.random.default_rng(11)
+    burst = int(0.03 * sample_rate)
+    t = np.arange(burst) / sample_rate
+    starts: list[int] = []
+    position = 0.5
+    for index in range(32):
+        starts.append(int(position * sample_rate))
+        position += 0.35 + 0.2 * ((index * 0.6180339887) % 1.0)
+    train = np.zeros(int((position + 0.5) * sample_rate), dtype=np.float32)
+    for index, start in enumerate(starts):
+        freq = (None, 1000.0, 110.0, 3000.0)[index % 4]
+        piece = (0.4 * rng.standard_normal(burst) if freq is None
+                 else 0.8 * np.sin(2 * np.pi * freq * t))
+        train[start:start + burst] = piece
+    return train, starts
+
+
+def _centroid(mono: np.ndarray, start: int, sample_rate: int) -> float:
+    """Energy centroid (frame index) of the burst expected at `start`."""
+    low = max(0, start - int(0.12 * sample_rate))
+    energy = mono[low:start + int(0.18 * sample_rate)].astype(np.float64) ** 2
+    total = energy.sum()
+    if total <= 0.0:
+        return float(start)
+    return low + float(np.dot(np.arange(len(energy)), energy) / total)
+
+
+@functools.lru_cache(maxsize=None)
+def _delay_frames(method: str, semitones: int, sample_rate: int) -> int:
+    """How late (frames; negative: early) this filter chain puts audio."""
+    train, starts = _calibration_train(sample_rate)
+    stereo = np.stack([train, train], axis=1)
+    wet = _filtered(stereo, sample_rate, method, semitones, 0)[:, 0]
+    offsets = [_centroid(wet, s, sample_rate) - _centroid(train, s, sample_rate)
+               for s in starts]
+    low, high = np.percentile(offsets, (5, 95))
+    return int(round((low + high) / 2.0))
+
+
+# -- stem files ---------------------------------------------------------------
+
+def _shift_dir(stems: Mapping[str, str], semitones: int) -> Path:
+    return Path(stems["vocals"]).parent / f"transpose_{semitones:+d}"
+
+
+def shifted_stem_paths(stems: Mapping[str, str],
+                       semitones: int) -> dict[str, str] | None:
+    """The four stem files for this shift if they all exist; never renders.
+
+    ``semitones == 0`` means the original stems.
+    """
+    semitones = check_semitones(semitones)
+    if semitones == 0:
+        paths = {name: Path(stems[name]) for name in STEMS}
+    else:
+        folder = _shift_dir(stems, semitones)
+        paths = {name: folder / f"{name}.wav" for name in STEMS}
+    if not all(path.is_file() for path in paths.values()):
+        return None
+    return {name: str(path) for name, path in paths.items()}
+
+
+def shift_stems(stems: Mapping[str, str],
+                semitones: int) -> tuple[dict[str, str], Method | None]:
+    """Render (once) and return the four stems shifted by `semitones`.
+
+    Always reads the original `stems`, so changing the shift never stacks
+    processing. Files land in ``transpose_<n>/`` next to the vocals stem as
+    16-bit 48 kHz stereo PCM; the folder appears only when all four are done.
+    An existing folder is reused without calling ffmpeg. Returns
+    ``(paths, method)``; for 0 that is the originals and ``None``.
+    """
+    semitones = check_semitones(semitones)
+    if semitones == 0:
+        return {name: str(stems[name]) for name in STEMS}, None
+    ready = shifted_stem_paths(stems, semitones)
+    if ready is not None:
+        return ready, "resample"
+    missing = [name for name in STEMS
+               if not (stems.get(name) and Path(stems[name]).is_file())]
+    if missing:
+        raise RuntimeError(f"ไม่พบสเต็มต้นฉบับ ({', '.join(missing)}) "
+                           "— ลบเพลงออกจากคิวแล้วแยกเสียงใหม่")
+    folder = _shift_dir(stems, semitones)
+    work = Path(tempfile.mkdtemp(prefix=f".{folder.name}.", suffix=".tmp",
+                                 dir=folder.parent))
+    try:
+        for name in STEMS:
+            try:
+                data = audio_io.load(stems[name], STEM_RATE)
+                result = shift(data, STEM_RATE, semitones)
+                audio_io.save(work / f"{name}.wav", result.samples,
+                              STEM_RATE, bits=16)
+            except subprocess.CalledProcessError as exc:
+                raise RuntimeError(
+                    f"เลื่อนคีย์สเต็ม {name} ({stems[name]}) ไม่สำเร็จ "
+                    f"(ffmpeg exit {exc.returncode})") from exc
+        with _publish_lock:
+            if shifted_stem_paths(stems, semitones) is None:
+                _remove_shift_dir(folder)  # an incomplete leftover, if any
+                os.replace(work, folder)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    ready = shifted_stem_paths(stems, semitones)
+    if ready is None:
+        raise RuntimeError(f"เขียนสเต็มที่เลื่อนคีย์ลง {folder} ไม่สำเร็จ")
+    return ready, "resample"
+
+
+def prune_shifts(stems: Mapping[str, str], keep: set[int]) -> None:
+    """Delete the shifted-stem folders of this song whose shift is not in `keep`.
+
+    Only the files this module writes are removed. Errors are ignored (Windows
+    cannot delete a file that is still open); a later call finishes the job.
+    """
+    try:
+        entries = list(Path(stems["vocals"]).parent.iterdir())
+    except (KeyError, TypeError, OSError):
+        return
+    for entry in entries:
+        match = _SHIFT_DIR_RE.match(entry.name)
+        if (match and int(match.group(1)) not in keep
+                and not entry.is_symlink() and entry.is_dir()):
+            _remove_shift_dir(entry)
+
+
+def _remove_shift_dir(folder: Path) -> None:
+    for name in STEMS:
+        try:
+            (folder / f"{name}.wav").unlink()
+        except OSError:
+            pass
+    try:
+        folder.rmdir()
+    except OSError:
+        pass
+
+
+__all__ = [
+    "CLI_RANGE", "PANEL_RANGE", "METHODS", "STEM_RATE", "Method", "Shifted",
+    "check_semitones", "has_rubberband", "shift",
+    "shifted_stem_paths", "shift_stems", "prune_shifts",
+]

@@ -143,6 +143,18 @@ def detect_key(samples: np.ndarray, sample_rate: int) -> KeyResult:
     )
 
 
+def transpose_key(key: str, mode: str, semitones: int) -> Tuple[str, str]:
+    """``(tonic, camelot)`` of `key`/`mode` moved by `semitones`.
+
+    Raises `ValueError` for a tonic outside `NOTE_NAMES` or an unknown mode.
+    """
+    if mode not in ("major", "minor"):
+        raise ValueError(f"bad mode {mode!r} (major or minor)")
+    tonic = NOTE_NAMES[(NOTE_NAMES.index(key) + int(semitones)) % 12]
+    camelot = (_MAJOR_CAMELOT if mode == "major" else _MINOR_CAMELOT)[tonic]
+    return tonic, camelot
+
+
 def estimate_chord(samples: np.ndarray, sample_rate: int) -> str:
     """Estimate the current triad from `samples` (mono or stereo float audio).
 
