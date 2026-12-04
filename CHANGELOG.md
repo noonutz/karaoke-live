@@ -30,6 +30,8 @@ The notable changes to karaoke-live. The format follows
 
 - The overlay passed its browser check in headless Chrome 127 (Chrome for Testing 127.0.6533.119, the major version OBS 32 uses) and Chrome 159 on Linux, but has not been tried inside OBS. The panel changes were not tried on a real phone, in Safari or in Firefox.
 - The unplugging step of `doctor`, and `demucs` on a real song, have not been run on a Mac or with a real device; tests use stand-ins.
+- On a 375×667 or 390×664 phone, while an error banner shows above the queue, the next song's row is partly hidden until you close the banner; the playing song's controls stay in view.
+- Going back to 0.2.x keeps your queue, but the artists you typed are lost once 0.2.x saves it.
 - The hardware items under 0.1.0 are still not verified.
 
 ## [0.2.1] - 2026-12-04
