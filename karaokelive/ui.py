@@ -180,10 +180,10 @@ def estimate_song_range(item_id: str | None = None,
                         approximate: bool = False) -> dict | None:
     """Estimate a song's range for the panel (vocal stem when available).
 
-    When `item_id` points at a queued item whose instrumental file exists,
-    the ``vocals.*`` sibling next to it is estimated; otherwise the
-    instrumental/mix at that path is used and the result is marked
-    approximate.
+    A 4-stem item is estimated from its ``vocals`` stem. For a legacy
+    2-stem item the ``vocals.*`` sibling next to the instrumental is used;
+    without one, the instrumental/mix itself is estimated and the result is
+    marked approximate.
     """
     path: str | None = None
     if item_id is not None and setlist is not None:
@@ -191,7 +191,11 @@ def estimate_song_range(item_id: str | None = None,
             item = setlist.get(item_id)
         except Exception:
             item = None
-        if item is not None and item.instrumental:
+        stem = (item.stems or {}).get("vocals") if item is not None else None
+        if stem and Path(stem).is_file():
+            path = str(stem)
+            approximate = False
+        elif item is not None and item.instrumental:
             inst = Path(item.instrumental)
             vocals: Path | None = None
             for candidate in inst.parent.glob("vocals.*"):
