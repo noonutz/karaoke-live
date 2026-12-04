@@ -349,8 +349,25 @@ body.queue-open{overflow:hidden}
 .q-btn.q-del{color:var(--danger); border-color:var(--danger); background:transparent}
 .q-btn.q-del:hover{background:rgba(248,113,113,.12)}
 .q-btn.q-stopbtn{background:var(--danger); border-color:transparent; color:#1B0B0B}
+.q-btn:disabled{opacity:.4; cursor:not-allowed}
+.q-btn:disabled:hover{border-color:var(--border)}
+/* key of a queued song */
+.q-keyline{display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; font-weight:700; font-variant-numeric:tabular-nums}
+.q-camelot{
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.8rem;
+  border:1px solid var(--accent); color:var(--accent); border-radius:6px; padding:0 7px;
+}
+.q-chip.q-keyjob{color:var(--warn); border-color:var(--warn)}
+.q-note{font-size:.85rem; color:var(--fg-70)}
+.q-keyerr{display:flex; align-items:center; gap:8px; font-size:.85rem; color:var(--danger)}
+.q-keyerr span{flex:1; min-width:0; overflow-wrap:anywhere}
+.q-keyctl{display:flex; gap:8px}
+.q-keyctl .q-step{min-width:56px; font-size:1.25rem; line-height:1}
+.q-keyctl .q-fit{flex:1; min-width:0; font-size:.9rem}
 @media (max-width:760px){
   #queueDrawer{width:100%}
+  /* without wrapping, the header pushes a phone layout wider than the screen */
+  .status-group{flex-wrap:wrap; justify-content:flex-end}
 }
 @media (max-width:819px){
   body{height:auto; overflow:auto}
@@ -730,6 +747,7 @@ function paintLimiter(limiter) {
 }
 function paintKey(k) {
   if (!k || !k.key) {
+    keyUpdatedAt = null;
     els.keyName.textContent = "— รอเสียง —";
     els.keyName.classList.add("empty");
     els.keyMode.textContent = running ? "กำลังฟัง…" : "รอเสียงเข้า…";
@@ -742,7 +760,10 @@ function paintKey(k) {
   }
   els.keyName.textContent = k.key + " " + (k.mode || "");
   els.keyName.classList.remove("empty");
-  els.keyMode.textContent = k.mode === "minor" ? "ไมเนอร์" : "เมเจอร์";
+  // A queued song's key comes from its analysis: no live confidence or age.
+  const fromItem = k.source === "item";
+  els.keyMode.textContent = (k.mode === "minor" ? "ไมเนอร์" : "เมเจอร์")
+    + (fromItem ? (k.transpose ? " · เลื่อนคีย์ " + fmtShift(k.transpose) : " · คีย์ของเพลง") : "");
   els.camelot.textContent = k.camelot || "–";
   els.camelotLine.hidden = false;
   const rel = relativeKeyName(k.key, k.mode);
@@ -753,10 +774,15 @@ function paintKey(k) {
     els.relativeLine.hidden = true;
   }
   paintChroma(k.chroma, triadIndices(k.key, k.mode));
-  const conf = Math.round((Number(k.confidence) || 0) * 100);
+  els.chromaBlock.hidden = fromItem;  // no live spectrum for a queued song
+  els.chromaBlock.nextElementSibling.hidden = fromItem;  // its legend
+  const known = typeof k.confidence === "number";
+  const conf = known ? Math.round(k.confidence * 100) : 0;
   els.confFill.style.width = conf + "%";
-  els.confPct.textContent = conf + "%";
-  keyUpdatedAt = typeof k.updated_at === "number" ? k.updated_at * 1000 : Date.now();
+  els.confPct.textContent = known ? conf + "%" : "–";
+  keyUpdatedAt = fromItem ? null
+    : (typeof k.updated_at === "number" ? k.updated_at * 1000 : Date.now());
+  if (fromItem) els.keyAge.textContent = "–";
 }
 function paintRange(fit, profile) {
   if (!fit || typeof fit.message !== "string") {
@@ -920,8 +946,78 @@ function fmtDuration(sec) {
   return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
 }
 let queueSig = "";
-function queueSignature(items, liveId) {
-  return JSON.stringify([(items || []).map((i) => [i.id, i.status, i.title, i.duration_s, i.error]), liveId || null]);
+function queueSignature(items, liveId, liveShift) {
+  return JSON.stringify([(items || []).map((i) => [i.id, i.status, i.title, i.duration_s, i.error,
+    i.four_stems, i.transpose, i.auto_fit, i.key_label, i.target_key_label, i.target_camelot,
+    i.suggested_shift, i.transpose_state, i.transpose_error]), liveId || null, liveShift || 0]);
+}
+function fmtShift(n) { return n > 0 ? "+" + n : n < 0 ? "−" + (-n) : "0"; }
+const KEY_RANGE = 6;  // the panel offers -6..+6; the command line allows more
+function stepShift(current, delta) {
+  return Math.max(-KEY_RANGE, Math.min(KEY_RANGE, current + delta));
+}
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function keyButton(act, className, text, label, disabled, onClick) {
+  const button = el("button", "q-btn " + className, text);
+  button.type = "button";
+  button.dataset.qact = act;
+  if (label) button.setAttribute("aria-label", label);
+  button.disabled = disabled;
+  button.addEventListener("click", onClick);
+  return button;
+}
+// The key part of a queue row: what it is, what it becomes, and the controls.
+function keyBlock(item, isLive) {
+  const parts = [];
+  const shift = Number(item.transpose) || 0;
+  if (item.status === "pending" || item.status === "rendering") {
+    if (item.auto_fit) parts.push(el("div", "q-note", "จะเลื่อนคีย์ตามช่วงเสียงหลังแยกเสียง"));
+    else if (shift) parts.push(el("div", "q-note", "จะเลื่อนคีย์ " + fmtShift(shift) + " หลังแยกเสียง"));
+    return parts;
+  }
+  if (item.status !== "ready" || !item.four_stems) return parts;
+  const line = el("div", "q-keyline");
+  if (item.key_label) {
+    line.appendChild(el("span", "", shift
+      ? item.key_label + " → " + item.target_key_label + " (" + fmtShift(shift) + ")"
+      : item.key_label));
+    if (item.target_camelot) line.appendChild(el("span", "q-camelot", item.target_camelot));
+  } else {
+    line.appendChild(el("span", "", "ไม่ทราบคีย์" + (shift ? " (เลื่อน " + fmtShift(shift) + ")" : "")));
+  }
+  if (item.transpose_state === "rendering") line.appendChild(el("span", "q-chip q-keyjob", "กำลังเลื่อนคีย์"));
+  parts.push(line);
+  const playing = isLive && nowPlaying ? Number(nowPlaying.transpose) || 0 : shift;
+  if (playing !== shift) {
+    parts.push(el("div", "q-note", "ตอนนี้ยังเล่น" + (playing ? "คีย์ " + fmtShift(playing) : "คีย์เดิม")
+      + (item.transpose_state === "rendering" ? " และจะสลับให้เมื่อเสร็จ" : "")));
+  }
+  if (item.transpose_state === "failed" || item.transpose_state === "missing") {
+    const problem = el("div", "q-keyerr");
+    problem.appendChild(el("span", "", item.transpose_state === "failed"
+      ? (item.transpose_error || "เลื่อนคีย์ไม่สำเร็จ") : "ยังไม่ได้สร้างเสียงคีย์นี้"));
+    problem.appendChild(keyButton("retry", "", "ลองอีกครั้ง", null, false,
+      () => queueTranspose(item.id, { semitones: stepShift(shift, 0) })));
+    parts.push(problem);
+  }
+  const controls = el("div", "q-keyctl");
+  controls.appendChild(keyButton("down", "q-step", "−", "ลดคีย์", shift <= -KEY_RANGE,
+    () => queueTranspose(item.id, { semitones: stepShift(shift, -1) })));
+  controls.appendChild(keyButton("up", "q-step", "+", "เพิ่มคีย์", shift >= KEY_RANGE,
+    () => queueTranspose(item.id, { semitones: stepShift(shift, 1) })));
+  const suggested = typeof item.suggested_shift === "number" ? item.suggested_shift : null;
+  const fit = keyButton("fit", "q-fit",
+    "ตามช่วงเสียง" + (suggested === null ? "" : " (" + fmtShift(suggested) + ")"),
+    null, suggested === null, () => queueTranspose(item.id, { auto: true }));
+  if (suggested === null) fit.title = "ต้องตั้งช่วงเสียงก่อน (karaokelive range)";
+  controls.appendChild(fit);
+  parts.push(controls);
+  return parts;
 }
 function updateLiveProgress() {
   // Progress-only touch-up: no DOM rebuild, so focused buttons keep focus.
@@ -944,7 +1040,7 @@ function paintQueue() {
   els.queueTitle.textContent = "คิวเพลง (" + n + ")";
   els.queueEmpty.hidden = n !== 0;
   const liveId = nowPlaying && nowPlaying.id;
-  const sig = queueSignature(queueItems, liveId);
+  const sig = queueSignature(queueItems, liveId, nowPlaying && nowPlaying.transpose);
   if (sig === queueSig && els.queueList.children.length === (n || 0) + 0) {
     updateLiveProgress();
     return;
@@ -990,6 +1086,7 @@ function paintQueue() {
       meta.appendChild(err);
     }
     li.appendChild(meta);
+    keyBlock(item, isLive).forEach((part) => li.appendChild(part));
     if (isLive && nowPlaying) {
       const durN = Number(nowPlaying.duration_s) || 0;
       const posN = Math.max(0, Number(nowPlaying.position_s) || 0);
@@ -1033,7 +1130,9 @@ function paintQueue() {
     li.appendChild(acts);
     els.queueList.appendChild(li);
     if (activeQid && item.id === activeQid) {
-      const back = li.querySelector('[data-qact="' + activeAct + '"]');
+      let back = li.querySelector('[data-qact="' + activeAct + '"]');
+      // A button that just reached the end of the range hands focus to its pair.
+      if (back && back.disabled) back = li.querySelector(".q-keyctl .q-btn:not(:disabled)");
       if (back) back.focus({ preventScroll: true });
     }
   });
@@ -1045,9 +1144,13 @@ async function refreshQueue() {
     paintQueue();
   }
 }
+let queuePoll = null;
 function openQueue() {
   if (queueOpen) return;
   queueOpen = true;
+  // The event stream only carries the queue's length; separation and key
+  // progress are fetched while the drawer is open.
+  queuePoll = setInterval(refreshQueue, 1000);
   lastQueueFocus = document.activeElement;
   els.queueDrawer.hidden = false;
   requestAnimationFrame(() => { document.body.classList.add("queue-open"); });
@@ -1058,6 +1161,7 @@ function openQueue() {
 function closeQueue() {
   if (!queueOpen) return;
   queueOpen = false;
+  clearInterval(queuePoll);
   document.body.classList.remove("queue-open");
   document.body.style.overflow = "";
   setTimeout(() => { if (!queueOpen) els.queueDrawer.hidden = true; }, 240);
@@ -1090,6 +1194,18 @@ async function queueRun() {
   const { ok, status, body } = await api("/api/queue/run", { method: "POST" });
   if (!ok) showError(body.error || ("เริ่มแยกเสียงไม่ได้ (HTTP " + status + ")"));
   else { showError(null); refreshQueue(); }
+}
+async function queueTranspose(id, change) {
+  const { ok, status, body } = await api("/api/queue/transpose", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(Object.assign({ id }, change)),
+  });
+  if (!ok) { showError(body.error || ("เลื่อนคีย์ไม่ได้ (HTTP " + status + ")")); await refreshQueue(); return; }
+  showError(null);
+  if (body && body.item) {
+    queueItems = queueItems.map((item) => (item.id === id ? body.item : item));
+    paintQueue();
+  }
 }
 async function queuePlay(id) {
   const { ok, status, body } = await api("/api/queue/play", {
