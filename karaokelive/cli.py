@@ -475,6 +475,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_ui = sub.add_parser("ui", help="serve the local web control panel")
     p_ui.add_argument("--port", type=int, default=8765)
     p_ui.add_argument("--host", default="127.0.0.1")
+    p_ui.add_argument("--allow-host", action="append", default=[],
+                      metavar="NAME",
+                      help="with --host: also answer to this machine name, "
+                           "such as studio.local (repeat for more)")
     p_ui.add_argument("--demo", action="store_true",
                       help="try the panel with made-up songs and signal; "
                            "needs no audio device and leaves your queue alone")
@@ -536,9 +540,13 @@ def cmd_doctor(args) -> int:
 def cmd_ui(args) -> int:
     from .ui import ControlPanel
 
-    panel = ControlPanel(port=args.port, host=args.host, demo=args.demo)
+    panel = ControlPanel(port=args.port, host=args.host, demo=args.demo,
+                         allow_hosts=args.allow_host)
     print(f"เปิดแผงควบคุมที่ http://{args.host}:{args.port} "
           f"กด Ctrl-C เพื่อหยุด", flush=True)
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        _say("เครื่องอื่นให้เปิดแผงด้วยเลข IP ของเครื่องนี้ "
+             "ถ้าจะเปิดด้วยชื่อเครื่อง ให้เพิ่ม --allow-host ชื่อเครื่อง")
     if args.demo:
         _say("โหมดทดลอง: เพลงและสัญญาณเป็นของสมมติ ไม่แตะคิวจริงของคุณ")
     code = 0
