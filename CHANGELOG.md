@@ -4,6 +4,38 @@ The notable changes to karaoke-live. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-04
+
+### Changed
+
+- **A new control panel.** The setlist is the front page, drawn as a line of stations: the song that is playing opens into its controls (old key → new key, − / + / fit my range, play and stop, the original singer's level, drum cut, four-bar loop) and the next song sits right under it, without scrolling at 1280×800 and on a 390×844 phone. Live sound has its own tab; devices, engine and range are in a settings sheet. Warm charcoal, cream and yellow, with status colours for playing, next, working and failed. Labels are in Thai only.
+- A queued song now starts without the original singer; the level you choose is remembered by the browser. Pressing play on another song switches to it.
+- `Esc` closes an open sheet, and otherwise silences everything. `−`, `+` and `0` change the key and `N` plays the next song, on a Thai keyboard layout too.
+- The vocal cut of live sound can be changed while it is running, and the slider stops at what the engine can really do.
+- The OBS overlay has the new colours and font; its address and `?scale`, `?simple` and `?label` are unchanged.
+- `karaokelive ui --demo` opens an invented setlist in a temporary folder, with scenes for an empty queue, a playback error, no devices and no audio library. It no longer reads or changes your own queue.
+- The Anuphan font (SIL OFL) ships inside the package, so the panel and overlay need no internet.
+
+### Added
+
+- Separation shows the percentage demucs reports, or the time spent when it reports none.
+- A failed song says why in a few words; the full message and the file path are under รายละเอียด, with a retry button.
+
+### Fixed
+
+- The `ml` extra requires demucs 4.1, and an older demucs says how to upgrade instead of failing in the middle of a run.
+- A queued song no longer shows the tempo and chord of the live sound that ran before it, or leaves its own behind.
+- Starting live sound stops the queue, and playing a queued song no longer resets the live vocal setting.
+- When the audio library is missing, the advice fits the operating system.
+- The overlay's fade between two keys now happens.
+- Leaving the panel and coming back several times in one browser tab no longer leaves its buttons waiting for a free connection.
+
+### Known limitations
+
+- The new panel and overlay were checked in headless Chromium on Linux only: not on a real phone, in Safari or Firefox, or inside OBS.
+- The separation percentage was tested with a stand-in that prints the progress bar demucs 4.1.0 prints, not with a real separation.
+- The hardware items under 0.1.0 are still not verified.
+
 ## [0.1.0] - 2026-12-04
 
 The first tagged release.
@@ -39,4 +71,5 @@ The first tagged release.
 - Shifts near an octave (±12) are lower quality: a short hit can move by up to about 15 ms (centre of energy) and sound processed. Figures are in [docs/GUIDE.md](https://github.com/noonutz/karaoke-live/blob/v0.1.0/docs/GUIDE.md#changing-the-key).
 - The live engines cannot change key in real time; only files and queued songs can be shifted.
 
+[0.2.0]: https://github.com/noonutz/karaoke-live/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/noonutz/karaoke-live/releases/tag/v0.1.0
