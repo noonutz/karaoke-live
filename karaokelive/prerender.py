@@ -7,10 +7,12 @@ crash in the model cannot take the queue down with it.
 from __future__ import annotations
 
 import logging
+import re
 import subprocess
 import sys
 import threading
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -31,9 +33,95 @@ _ERROR_MAX_CHARS = 300
 #: The four stems demucs writes per track.
 STEMS = ("vocals", "drums", "bass", "other")
 
+#: demucs draws a tqdm bar counted in seconds of audio, e.g.
+#: ` 10%|###    | 23.4/245.7 [00:09<01:25,  2.59seconds/s]`. A bar without that
+#: unit (a model download, say) is not the separation.
+_BAR_RE = re.compile(rb"(\d{1,3})%\|[^\r\n]*?seconds")
+#: How much of demucs' stderr is kept for the error message.
+_STDERR_KEEP = 64 * 1024
+
+
+class _Bar:
+    """Reads demucs' progress off its stderr, as the bytes arrive.
+
+    A model made of several networks draws one bar for each, and how many is not
+    known here. So once the figure goes backwards there is no honest percentage
+    for the whole song, and `report(None)` is the last thing said.
+    """
+
+    def __init__(self, report: Callable[[int | None], None]):
+        self._report = report
+        self._line = b""  # what may still be growing
+        self._last: int | None = None
+        self._lost = False
+
+    def feed(self, chunk: bytes) -> None:
+        text = self._line + chunk
+        for found in _BAR_RE.finditer(text):
+            self._seen(int(found[1]))
+        cut = max(text.rfind(b"\r"), text.rfind(b"\n"))
+        self._line = text[cut + 1:][-1024:]
+
+    def _seen(self, percent: int) -> None:
+        if self._lost or percent > 100 or percent == self._last:
+            return
+        if self._last is not None and percent < self._last:
+            self._lost = True
+            self._report(None)
+            return
+        self._last = percent
+        self._report(percent)
+
+
+def _run_reporting(cmd: list[str], timeout: float,
+                   report: Callable[[int | None], None]
+                   ) -> subprocess.CompletedProcess:
+    """Like `subprocess.run`, reading the progress bar while demucs draws it."""
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.PIPE)
+    bar = _Bar(report)
+    kept = bytearray()
+
+    def drain() -> None:
+        for chunk in iter(lambda: proc.stderr.read1(4096), b""):
+            kept.extend(chunk)
+            del kept[:-_STDERR_KEEP]
+            bar.feed(chunk)
+
+    pump = threading.Thread(target=drain, name="demucs-stderr", daemon=True)
+    pump.start()
+    try:
+        proc.wait(timeout=timeout)
+    except BaseException:
+        proc.kill()
+        proc.wait()
+        raise
+    finally:
+        pump.join(timeout=5)
+        if not pump.is_alive():
+            proc.stderr.close()
+    return subprocess.CompletedProcess(
+        cmd, proc.returncode, "", bytes(kept).decode("utf-8", "replace"))
+
+
+def _shorten(message: str) -> str:
+    """Fit an error into the queue file, keeping its first line and its end.
+
+    The end of a traceback is where it says what went wrong.
+    """
+    if len(message) <= _ERROR_MAX_CHARS:
+        return message
+    head, newline, _rest = message.partition("\n")
+    if not newline:
+        return message[:_ERROR_MAX_CHARS]
+    head = head[:100] + "\n…\n"
+    return head + message[-(_ERROR_MAX_CHARS - len(head)):]
+
 
 def separate_file(source: str, out_dir: str, model: str = "htdemucs",
-                  timeout: float = 3600.0) -> dict[str, str]:
+                  timeout: float = 3600.0,
+                  on_progress: Callable[[int | None], None] | None = None
+                  ) -> dict[str, str]:
     """Separate `source` into four stems and return `{stem: path}`.
 
     Runs demucs **without** `--two-stems`, so it writes `vocals.wav`,
@@ -51,6 +139,9 @@ def separate_file(source: str, out_dir: str, model: str = "htdemucs",
     Thai `RuntimeError` when any of the four stems is missing afterwards,
     and a `RuntimeError` naming the stem when its PCM transcode fails.
     No extra mix files are written -- the player mixes at playback time.
+
+    `on_progress` is called with demucs' own percentage as it separates, or with
+    `None` when that stops meaning anything (see `_Bar`).
     """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -58,8 +149,11 @@ def separate_file(source: str, out_dir: str, model: str = "htdemucs",
            "-n", model,
            "-o", str(out), str(source)]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True,
-                              timeout=timeout)
+        if on_progress is None:
+            proc = subprocess.run(cmd, capture_output=True, text=True,
+                                  timeout=timeout)
+        else:
+            proc = _run_reporting(cmd, timeout, on_progress)
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(
             f"demucs ใช้เวลานานเกินกำหนด (timeout {timeout:g} วินาที) "
@@ -67,7 +161,9 @@ def separate_file(source: str, out_dir: str, model: str = "htdemucs",
     except OSError as exc:
         raise RuntimeError(f"demucs failed to start: {exc}") from exc
     if proc.returncode != 0:
-        tail = (proc.stderr or "").strip().splitlines()[-_ERROR_TAIL_LINES:]
+        lines = [line for line in (proc.stderr or "").strip().splitlines()
+                 if line and not _BAR_RE.search(line.encode("utf-8"))]
+        tail = lines[-_ERROR_TAIL_LINES:]
         detail = "\n".join(tail) if tail else f"exit code {proc.returncode}"
         raise RuntimeError(f"demucs failed (exit {proc.returncode}):\n{detail}")
     track = Path(source).stem or Path(source).name
@@ -158,14 +254,20 @@ class PrerenderWorker(threading.Thread):
     `on_shift(item_id)` is called when given (the panel runs it as one of its
     jobs), otherwise the stems are shifted here. A failed shift is only
     logged -- the item stays ready and plays in its own key.
+
+    With `report_progress` (and the default separator) `progress()` carries the
+    percentage demucs itself reports.
     """
 
     def __init__(self, setlist: Setlist, out_dir: str | Path,
-                 separator=None, poll_s: float = 2.0, on_shift=None):
+                 separator=None, poll_s: float = 2.0, on_shift=None,
+                 report_progress: bool = False):
         super().__init__(name="prerender", daemon=True)
         self.setlist = setlist
         self.out_dir = str(out_dir)
         self.separator = separator or separate_file
+        self._report_progress = report_progress and separator is None
+        self._progress: dict | None = None  # of the separation in hand
         self.poll_s = poll_s
         self.on_shift = on_shift
         self._stop_event = threading.Event()
@@ -175,6 +277,17 @@ class PrerenderWorker(threading.Thread):
     def busy(self) -> bool:
         """True while an item is being separated, analysed or shifted."""
         return self._working.is_set()
+
+    def progress(self) -> dict | None:
+        """`{"id", "percent", "elapsed_s"}` of the song being worked on.
+
+        `percent` is `None` while demucs has not reported a usable figure.
+        """
+        work = self._progress
+        if work is None:
+            return None
+        return {"id": work["id"], "percent": work["percent"],
+                "elapsed_s": time.monotonic() - work["since"]}
 
     def run(self) -> None:
         # Items stuck in "rendering" (e.g. from an interrupted run) go back
@@ -191,6 +304,7 @@ class PrerenderWorker(threading.Thread):
             try:
                 self._render(item)
             finally:
+                self._progress = None
                 self._working.clear()
 
     def _render(self, item) -> None:
@@ -198,13 +312,18 @@ class PrerenderWorker(threading.Thread):
             self.setlist.set_status(item.id, "rendering")
         except KeyError:
             return  # removed while we were looking
+        work = {"id": item.id, "percent": None, "since": time.monotonic()}
+        self._progress = work
+        extra = {}
+        if self._report_progress:
+            extra["on_progress"] = lambda percent: work.update(percent=percent)
         try:
-            result = self.separator(item.source, self.out_dir)
+            result = self.separator(item.source, self.out_dir, **extra)
         except Exception as exc:  # every failure becomes a failed item
             if self._interrupted():
                 return  # stays "rendering": the next run does it again
             message = str(exc) or type(exc).__name__
-            self._mark(item.id, "failed", error=message[:_ERROR_MAX_CHARS])
+            self._mark(item.id, "failed", error=_shorten(message))
             return
         if not isinstance(result, dict):  # legacy 2-stem separator
             self._mark(item.id, "ready", instrumental=str(result))

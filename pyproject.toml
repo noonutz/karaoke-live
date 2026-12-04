@@ -26,4 +26,4 @@ packages = ["karaokelive", "karaokelive.engines"]
 version = { attr = "karaokelive.__version__" }
 
 [tool.setuptools.package-data]
-karaokelive = ["web/*.html"]
+karaokelive = ["web/*.html", "web/fonts/*.woff2", "web/fonts/OFL.txt"]

@@ -12,24 +12,33 @@ One `ControlPanel` owns a single processor pipeline and an HTTP server:
 * `demo=True` needs no audio device at all: a thread synthesises plausible
   meters (a slow random walk between -45 and -6 dB) and rotates the detected
   key every ~8 s, so the whole UI can be exercised on a headless machine.
+  Without a setlist of its own it also gets an invented queue in a temporary
+  folder (`demo.DemoStage`) and never touches the user's.
 
 Routes (all JSON is `application/json; charset=utf-8`):
 
 * `GET /`             -> the single-file UI in `karaokelive/web/index.html`
+* `GET /fonts/<name>` -> the bundled Thai/Latin font and its licence
 * `GET /api/state`    -> the state dict (includes `demo`: bool,
   `queue`: list, `now_playing`: dict | None)
 * `POST /api/config`  -> partial config update; 409 while running
+* `POST /api/live {"vocal_level"}` -> the vocal cut of the live sound, 0..1,
+  also while it is running
 * `POST /api/start` / `POST /api/stop` -> new state, or 400 + device list
 * `GET /api/devices`  -> `{"input": [...], "output": [...]}`
   (plus `"error"` when the audio library is missing)
-* `GET /api/queue`    -> `{"items": [...]}` (the pre-render queue)
+* `GET /api/queue`    -> `{"items": [...]}` (the pre-render queue). A row
+  carries `fit` (the song against the singer's range at its wanted key),
+  `progress` (`{"percent": int | None, "elapsed_s"}` while this panel separates
+  it, else `None`) and `error_summary` (a short Thai reason beside `error`)
 * `POST /api/queue/add {"source", "title"?}` -> 200 `{"item": ...}`;
   400 (Thai) on duplicate source or missing file
 * `POST /api/queue/remove {"id"}` -> 200 `{"items": [...]}`
 * `POST /api/queue/run` -> starts/reuses the PrerenderWorker, 200
-* `POST /api/queue/play {"id"}` -> playback of a `ready` item: four stems
-  via `StemPlayer`, else the `FilePlayer` mix; 409 (Thai) when not ready,
-  400 when something else is playing
+* `POST /api/queue/play {"id", "vocals"?, "drums"?}` -> playback of a `ready`
+  item: four stems via `StemPlayer` (starting at those gains, 0..1), else the
+  `FilePlayer` mix; 409 (Thai) when not ready, 400 when something else is
+  playing
 * `POST /api/queue/transpose {"id", "semitones"}` or `{"id", "auto": true}`
   -> 200 `{"item": ...}` at once; the shifted stems render in the background
   (one job at a time) and a playing song switches to them when they are done.
@@ -41,8 +50,12 @@ Routes (all JSON is `application/json; charset=utf-8`):
   + 4-bar loop; 409 (Thai) without stems playing; returns the `stems` block
 * `POST /api/panic` -> silence everything (playback + live run off, error
   cleared); 200, the panel restarts immediately afterwards
+* `POST /api/demo {"scene"}` -> only with the invented queue: show the panel
+  with songs, empty, after an error, without devices or without the audio
+  library (404 otherwise)
 * `GET /api/events`   -> Server-Sent Events, one frame every 500 ms
-  (payload also carries `now_playing`, `queue_count` and `stems`)
+  (payload also carries `now_playing`, `queue_count`, `stems` and the settings
+  another screen may have changed)
 
 Anything else is a 404. Local only, so no CORS handling.
 """
@@ -67,6 +80,10 @@ from urllib.parse import urlsplit
 import numpy as np
 
 from . import audio_io, realtime, transpose
+from .demo import CAPTURE as DEMO_CAPTURE
+from .demo import OUTPUT as DEMO_OUTPUT
+from .demo import SCENES as DEMO_SCENES
+from .demo import DemoStage
 from .engines import ENGINES, create_engine
 from .engines.demucs_ml import require_demucs
 from .errors import SetupProblem
@@ -89,6 +106,10 @@ MIN_DB = -90.0
 MAX_JSON_BODY_BYTES = 1024 * 1024
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
+#: The only files served from `web/fonts`.
+_FONT_FILES = {"anuphan-thai.woff2": "font/woff2",
+               "anuphan-latin.woff2": "font/woff2",
+               "OFL.txt": "text/plain; charset=utf-8"}
 
 #: Keys cycled through in demo mode: (tonic, mode, camelot).
 _DEMO_KEYS = (
@@ -258,15 +279,37 @@ _QUEUE_STATUS_TH = {
 }
 
 
+def _error_summary(item) -> str | None:
+    """A short Thai reason for a failed item; `item.error` keeps the details."""
+    if item.status != "failed":
+        return None
+    error = (item.error or "").lower()
+    if "no module named" in error:
+        return "ยังติดตั้ง demucs ไม่ครบ"
+    if "://" not in item.source and not os.path.exists(item.source):
+        return "หาไฟล์เพลงไม่เจอ"
+    if "เกินกำหนด" in error:
+        return "ใช้เวลานานเกินกำหนด"
+    if any(mark in error for mark in ("out of memory", "memoryerror",
+                                      "exit -9)", "exit 137)")):
+        return "หน่วยความจำไม่พอ"
+    if any(mark in error for mark in ("invalid data", "could not load",
+                                      "failed to decode")):
+        return "เปิดไฟล์เสียงไม่ได้"
+    return "ดูสาเหตุในรายละเอียด"
+
+
 def _item_payload(item) -> dict:
-    """The stored part of one queue row; `ControlPanel._row` adds the key."""
+    """The stored part of one queue row; `ControlPanel._row` adds the rest."""
     return {
         "id": item.id,
         "title": item.title,
+        "source": item.source,
         "status": item.status,
         "duration_s": item.duration_s,
         "instrumental": item.instrumental,
         "error": item.error,
+        "error_summary": _error_summary(item),
     }
 
 
@@ -557,6 +600,44 @@ class StemPlayback(StemPlayer):
                 break
 
 
+class _SamplePlayback(StemPlayback):
+    """A song of the invented queue: its stems are a moment of silence, played
+    for the whole length the queue shows, with a pretend level on the meter.
+    """
+
+    def __init__(self, *args, length_s: float, problem: str | None):
+        super().__init__(*args)
+        self._length_s = float(length_s)
+        self._problem = problem
+        self._stretch()
+
+    def start(self) -> str | None:
+        return self._problem or super().start()
+
+    def retarget(self, paths) -> None:
+        here = self._pos
+        super().retarget(paths)
+        self._stretch()
+        self._pos = here
+
+    def _stretch(self) -> None:
+        self.duration_s = self._length_s
+        self._frames = int(self._length_s * self.sample_rate)
+
+    def _read_chunk(self, chunk: int) -> np.ndarray:
+        return np.zeros((chunk, 2), dtype=np.float32)
+
+    def _demo_run(self) -> None:
+        level = 0.12
+        for due_s in _demo_ticks(self._stop):
+            self.read(int(due_s * self.sample_rate))
+            level = min(0.35, max(0.03, level * random.uniform(0.8, 1.25)))
+            block = np.full((8, 2), level, dtype=np.float32)
+            if self._panel._sync_stem_position(
+                    self, self.item_id, finished=self._at_end, block=block):
+                break
+
+
 #: How long `ControlPanel.shutdown` waits for a cancelled key shift to tidy up.
 _SHIFT_STOP_S = 2.5
 
@@ -617,6 +698,9 @@ class ControlPanel:
         self.host = host
         self.port = int(port)
         self.demo = bool(demo)
+        # Demo mode without a queue of its own: an invented one, thrown away at
+        # shutdown, so trying the panel never touches the user's songs.
+        self._stage = DemoStage() if self.demo and setlist is None else None
         self._lock = threading.Lock()
         # One safety limiter per panel, reset on every run: every block that
         # leaves toward a device (live engine output, file/stem playback)
@@ -643,12 +727,18 @@ class ControlPanel:
             "now_playing": None,
             "stems": _empty_stems(),
             "panicked_at": None,
-            "range_fit": _demo_range_fit() if self.demo else None,
+            "range_fit": (_demo_range_fit()
+                          if self.demo and self._stage is None else None),
             "profile": (_profile_payload(_demo_profile())
                         if self.demo else _profile_payload()),
         }
-        self.setlist = (setlist if setlist is not None
-                        else Setlist(path=default_state_dir() / "setlist.json"))
+        if self._stage is not None:
+            self.setlist = self._stage.setlist
+            self._state.update(capture=DEMO_CAPTURE, output=DEMO_OUTPUT,
+                               demo_scene=self._stage.scene)
+        else:
+            self.setlist = (setlist if setlist is not None else
+                            Setlist(path=default_state_dir() / "setlist.json"))
         self.prerender = prerender
         # Key shifts: one background job at a time. `_jobs` holds what is
         # rendering or failed, per item; the rest of a row's state is read from
@@ -660,6 +750,9 @@ class ControlPanel:
         self._runner: _ShiftRunner | None = None
         self._closing = False  # no new jobs once shutdown has begun
         self._player: FilePlayer | StemPlayer | None = None
+        self._engine = None  # the live engine while it runs
+        if self._stage is not None:
+            self._hold_shift(self._stage.fill())
         self._sync_queue()
         try:
             self._state["devices"] = realtime.list_devices()
@@ -683,6 +776,10 @@ class ControlPanel:
 
     def _sync_queue(self) -> None:
         """Refresh `state["queue"]` from the setlist (caller need not hold)."""
+        if self._stage is not None:
+            separated = self._stage.tick()
+            if separated is not None:
+                self._after_sample_render(separated)
         try:
             profile = self._profile()
             items = [self._row(item, profile) for item in self.setlist.items()]
@@ -772,7 +869,10 @@ class ControlPanel:
         """
         problem = None
         try:
-            rows = realtime.list_devices()
+            if self._stage is not None:
+                rows, problem = self._stage.devices()
+            else:
+                rows = realtime.list_devices()
         except SetupProblem as exc:
             rows, problem = [], str(exc)
         except Exception:
@@ -840,6 +940,70 @@ class ControlPanel:
             self._state.update(updates)
             return 200, self.snapshot_locked()
 
+    def api_live(self, body: dict) -> tuple[int, dict]:
+        """Change the vocal cut of the live sound, also while it is running.
+
+        Everything else about a run (devices, engine) still needs a stop first,
+        see `api_config`.
+        """
+        try:
+            level = float(body["vocal_level"])
+        except (KeyError, TypeError, ValueError):
+            level = math.nan
+        if not 0.0 <= level <= 1.0:
+            return 400, {"error": "ระดับตัดเสียงร้องต้องเป็นตัวเลข 0 ถึง 1"}
+        with self._lock:
+            self._state["vocal_level"] = level
+            if self._engine is not None:
+                self._engine.set_vocal_level(level)
+        return 200, {"vocal_level": level}
+
+    def api_demo(self, body: dict) -> tuple[int, dict]:
+        """Show another scene of the invented queue (`karaokelive ui --demo`)."""
+        if self._stage is None:
+            return 404, {"error": "ใช้ได้เฉพาะ karaokelive ui --demo"}
+        scene = body.get("scene")
+        if scene not in DEMO_SCENES:
+            return 400, {"error": f"ไม่รู้จักฉาก (เลือกจาก: {', '.join(DEMO_SCENES)})"}
+        self.stop_audio()
+        self.api_queue_stop()
+        with self._jobs_lock:
+            for job in self._jobs.values():
+                job["cancel"].set()
+            self._jobs.clear()
+        self._hold_shift(self._stage.fill(scene))
+        chosen = scene != "no_devices" and scene != "no_library"
+        with self._lock:
+            self._state.update(
+                demo_scene=scene, error=self._stage.error(), range_fit=None,
+                key=_empty_key(), tempo=None, chord=None,
+                capture=DEMO_CAPTURE if chosen else "",
+                output=DEMO_OUTPUT if chosen else "")
+        self._resume_shifts()
+        self._sync_queue()
+        return 200, self.snapshot()
+
+    def _hold_shift(self, held: tuple[str, int] | None) -> None:
+        """Show one invented song as still having its new key rendered."""
+        if held is None:
+            return
+        item_id, semitones = held
+        with self._jobs_lock:
+            self._jobs[item_id] = {"semitones": semitones,
+                                   "state": "rendering", "error": None,
+                                   "cancel": threading.Event()}
+
+    def _after_sample_render(self, item_id: str) -> None:
+        """What the worker does for a real song once it turns ready."""
+        item = self.setlist.get(item_id)
+        if item is None:
+            return
+        if item.auto_fit and item.song_low is not None:
+            self.setlist.set_transpose(
+                item_id, auto_shift(item.song_low, item.song_high,
+                                    _demo_profile()), auto_fit=True)
+        self._request_shift(item_id)
+
     def _stems_snapshot_locked(self) -> dict:
         """Copy of `state["stems"]`; caller must hold the lock."""
         stems = self._state.get("stems") or {}
@@ -879,6 +1043,11 @@ class ControlPanel:
         with self._lock:
             capture = self._state["capture"]
             output = self._state["output"]
+        problem = (self._stage.start_problem()
+                   if self._stage is not None else None)
+        if problem is not None:
+            self._fail(problem)
+            return 400, {"error": problem, "devices": self.device_lists()}
         if not self.demo:
             if not capture or not output:
                 devices = self.device_lists()
@@ -907,6 +1076,7 @@ class ControlPanel:
                 "key": _empty_key(),
                 "tempo": None,
                 "chord": None,
+                "range_fit": _demo_range_fit() if self.demo else None,
                 "latency_ms": BLOCKSIZE / SAMPLE_RATE * 1000.0,
             })
         self._stop_event.clear()
@@ -957,11 +1127,15 @@ class ControlPanel:
 
     def api_queue_run(self) -> tuple[int, dict]:
         """Start the pre-render worker (reused while it is alive)."""
+        if self._stage is not None:
+            self._stage.run()
+            self._sync_queue()
+            return 200, {"started": True}
         worker = self.prerender
         if worker is None or not worker.is_alive():
             worker = PrerenderWorker(
                 self.setlist, str(default_state_dir() / "stems"), poll_s=1.0,
-                on_shift=self._request_shift)
+                on_shift=self._request_shift, report_progress=True)
             worker.start()
             self.prerender = worker
         return 200, {"started": True}
@@ -1028,7 +1202,34 @@ class ControlPanel:
                 "suggested_shift": suggested,
                 "transpose_state": state, "transpose_error": error,
                 "transpose_method": (transpose.DEFAULT_METHOD
-                                     if state == "ready" else None)}
+                                     if state == "ready" else None),
+                "fit": self._row_fit(item, profile),
+                "progress": self._row_progress(item)}
+
+    def _row_fit(self, item, profile: Profile | None) -> dict | None:
+        """The song against the singer's range, at its wanted key."""
+        if profile is None or item.song_low is None or item.song_high is None:
+            return None
+        low = item.song_low + item.transpose
+        high = item.song_high + item.transpose
+        payload = _range_fit_payload(low, high, profile)
+        payload["song_notes"] = f"{midi_to_name(low)}-{midi_to_name(high)}"
+        return payload
+
+    def _row_progress(self, item) -> dict | None:
+        """How far this panel is with separating `item`, when it is."""
+        if item.status != "rendering":
+            return None
+        if self._stage is not None:
+            return self._stage.progress(item.id)
+        worker = self.prerender
+        if worker is None or not worker.is_alive():
+            return None
+        work = worker.progress()
+        if work is None or work["id"] != item.id:
+            return None
+        return {"percent": work["percent"],
+                "elapsed_s": round(work["elapsed_s"], 1)}
 
     def _item_key(self, item, shift: int) -> dict:
         """`state["key"]` while a queued song plays `shift` semitones away."""
@@ -1231,9 +1432,10 @@ class ControlPanel:
             return any(job["state"] == "rendering" for job in self._jobs.values())
 
     def _drop_item_readouts_locked(self) -> None:
-        """Forget the key and tempo of a song that is no longer playing."""
+        """Forget what was said about a song that is no longer playing."""
         if self._state["key"].get("source") == "item":
-            self._state.update(key=_empty_key(), tempo=None, chord=None)
+            self._state.update(key=_empty_key(), tempo=None, chord=None,
+                               range_fit=None)
 
     def api_queue_play(self, body: dict) -> tuple[int, dict]:
         """Play a `ready` item; live engine is bypassed.
@@ -1247,6 +1449,16 @@ class ControlPanel:
         item_id = str(body.get("id") or "").strip()
         if not item_id:
             return 400, {"error": "กรุณาระบุรหัสเพลง (id)"}
+        gains = {"drums": 1.0, "vocals": 1.0}
+        for stem in gains:
+            if stem not in body:
+                continue
+            try:
+                gains[stem] = float(body[stem])
+            except (TypeError, ValueError):
+                gains[stem] = math.nan
+            if not 0.0 <= gains[stem] <= 1.0:
+                return 400, {"error": "ระดับเสียงกลอง/เสียงร้องต้องอยู่ระหว่าง 0 ถึง 1"}
         item = self.setlist.get(item_id)
         if item is None:
             return 404, {"error": "ไม่พบเพลงนี้ในคิว"}
@@ -1274,9 +1486,17 @@ class ControlPanel:
                                                            item.transpose)
                     if shifted is not None:
                         files, shift = shifted, item.transpose
-                player: FilePlayer | StemPlayer = StemPlayback(
-                    self, item.id, item.title, files, self.demo, output)
+                if self._stage is not None:
+                    player: FilePlayer | StemPlayer = _SamplePlayback(
+                        self, item.id, item.title, files, self.demo, output,
+                        length_s=item.duration_s or 200.0,
+                        problem=self._stage.problem())
+                else:
+                    player = StemPlayback(
+                        self, item.id, item.title, files, self.demo, output)
                 player.shift = shift
+                for stem, value in gains.items():
+                    player.set_gain(stem, value)
                 try:
                     duration_s = float(item.duration_s) if item.duration_s else 0.0
                 except Exception:
@@ -1325,8 +1545,8 @@ class ControlPanel:
                                     "position_s": 0.0,
                                     "duration_s": duration_s,
                                     "transpose": shift},
-                    "stems": {"available": stem_paths is not None,
-                              "drums": 1.0, "vocals": 1.0, "loop": None},
+                    "stems": ({"available": True, **gains, "loop": None}
+                              if stem_paths is not None else _empty_stems()),
                     "key": key,
                     "range_fit": range_fit,
                 })
@@ -1574,6 +1794,7 @@ class ControlPanel:
             self._fail(f"เริ่มเล่นไม่สำเร็จ: {type(exc).__name__}")
         finally:
             with self._lock:
+                self._engine = None
                 self._state["running"] = False
 
     def _build_engine(self):
@@ -1595,6 +1816,9 @@ class ControlPanel:
         # Reset engine state so a second run never starts with a biquad tail
         # or a half-filled demucs buffer (a no-op for a fresh engine).
         engine.reset()
+        with self._lock:  # from here `api_live` reaches the engine
+            self._engine = engine
+            engine.set_vocal_level(self._state["vocal_level"])
         assert self._in_dev is not None and self._out_dev is not None
         self._set(latency_ms=(engine.latency_frames + BLOCKSIZE)
                   / SAMPLE_RATE * 1000.0)
@@ -1871,6 +2095,8 @@ class ControlPanel:
         if thread and thread.is_alive() \
                 and thread is not threading.current_thread():
             thread.join(timeout=5)
+        if self._stage is not None:
+            self._stage.close()
 
 
 class _PanelServer(ThreadingHTTPServer):
@@ -1890,7 +2116,7 @@ class _PanelServer(ThreadingHTTPServer):
 
 
 class _PanelHandler(BaseHTTPRequestHandler):
-    server_version = "karaoke-live-ui/0.1"
+    server_version = "karaoke-live-ui/0.2"
 
     def log_message(self, *args) -> None:  # keep test output clean
         pass
@@ -1962,6 +2188,8 @@ class _PanelHandler(BaseHTTPRequestHandler):
                 self.wfile.write(page)
             except (BrokenPipeError, ConnectionResetError):
                 pass  # tab closed while the page was in flight
+        elif path.startswith("/fonts/"):
+            self._font(path[len("/fonts/"):])
         elif path == "/api/state":
             self._json(200, panel.snapshot())
         elif path == "/api/devices":
@@ -1978,6 +2206,7 @@ class _PanelHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         panel: ControlPanel = self.server.panel  # type: ignore[attr-defined]
         if path not in ("/api/config", "/api/start", "/api/stop",
+                        "/api/live", "/api/demo",
                         "/api/queue/add", "/api/queue/remove",
                         "/api/queue/run", "/api/queue/play", "/api/queue/stop",
                         "/api/queue/transpose",
@@ -1990,6 +2219,10 @@ class _PanelHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/config":
             code, obj = panel.api_config(body)
+        elif path == "/api/live":
+            code, obj = panel.api_live(body)
+        elif path == "/api/demo":
+            code, obj = panel.api_demo(body)
         elif path == "/api/start":
             code, obj = panel.api_start()
         elif path == "/api/stop":
@@ -2011,6 +2244,26 @@ class _PanelHandler(BaseHTTPRequestHandler):
         else:
             code, obj = panel.api_queue_stop()
         self._json(code, obj)
+
+    def _font(self, name: str) -> None:
+        content_type = _FONT_FILES.get(name)
+        try:
+            data = ((WEB_DIR / "fonts" / name).read_bytes()
+                    if content_type else None)
+        except OSError:
+            data = None
+        if data is None:
+            self._json(404, {"error": "ไม่พบเส้นทางนี้ (404)"})
+            return
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "max-age=86400")
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # tab closed while the font was in flight
 
     def _events(self, panel: ControlPanel) -> None:
         self.send_response(200)
@@ -2034,6 +2287,11 @@ class _PanelHandler(BaseHTTPRequestHandler):
                     "stems": st.get("stems"),
                     "range_fit": st.get("range_fit"),
                     "profile": st.get("profile"),
+                    "vocal_level": st["vocal_level"],
+                    "engine": st["engine"],
+                    "capture": st["capture"],
+                    "output": st["output"],
+                    "demo_scene": st.get("demo_scene"),
                 }
                 frame = ("data: " + json.dumps(payload, ensure_ascii=False)
                          + "\n\n").encode("utf-8")

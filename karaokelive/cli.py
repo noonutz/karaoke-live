@@ -476,7 +476,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_ui.add_argument("--port", type=int, default=8765)
     p_ui.add_argument("--host", default="127.0.0.1")
     p_ui.add_argument("--demo", action="store_true",
-                      help="synthesize meters/key with no audio device")
+                      help="try the panel with made-up songs and signal; "
+                           "needs no audio device and leaves your queue alone")
     p_ui.set_defaults(func=cmd_ui)
 
     p_doctor = sub.add_parser(
@@ -538,6 +539,8 @@ def cmd_ui(args) -> int:
     panel = ControlPanel(port=args.port, host=args.host, demo=args.demo)
     print(f"เปิดแผงควบคุมที่ http://{args.host}:{args.port} "
           f"กด Ctrl-C เพื่อหยุด", flush=True)
+    if args.demo:
+        _say("โหมดทดลอง: เพลงและสัญญาณเป็นของสมมติ ไม่แตะคิวจริงของคุณ")
     code = 0
     try:
         panel.serve_forever()
