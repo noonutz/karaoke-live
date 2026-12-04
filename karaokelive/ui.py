@@ -34,6 +34,13 @@ Routes (all JSON is `application/json; charset=utf-8`):
 * `POST /api/queue/add {"source", "title"?}` -> 200 `{"item": ...}`;
   400 (Thai) on duplicate source or missing file
 * `POST /api/queue/remove {"id"}` -> 200 `{"items": [...]}`
+* `POST /api/queue/edit {"id", "title"?, "artist"?}` -> 200 `{"item": ...}`;
+  an empty title goes back to the file's name. 400 (Thai) for text that cannot
+  be used, 404 unknown id
+* `POST /api/queue/move {"id", "before": id}` or `{"id", "after": id}` -> 200
+  `{"items": [...]}` in the new queue order
+* `POST /api/queue/retry {"id"}` -> 200 `{"item": ...}`: a failed song waits to
+  be separated again, in its place; 409 when it has not failed
 * `POST /api/queue/run` -> starts/reuses the PrerenderWorker, 200
 * `POST /api/queue/play {"id", "vocals"?, "drums"?}` -> playback of a `ready`
   item: four stems via `StemPlayer` (starting at those gains, 0..1), else the
@@ -364,6 +371,7 @@ def _item_payload(item) -> dict:
     return {
         "id": item.id,
         "title": item.title,
+        "artist": item.artist,
         "source": item.source,
         "status": item.status,
         "duration_s": item.duration_s,
@@ -1188,6 +1196,65 @@ class ControlPanel:
         self._sync_queue()
         return 200, {"items": self.snapshot()["queue"]}
 
+    def api_queue_edit(self, body: dict) -> tuple[int, dict]:
+        """Rename a queued song: `title`, `artist` or both."""
+        item_id = str(body.get("id") or "").strip()
+        if not item_id:
+            return 400, {"error": "กรุณาระบุรหัสเพลง (id)"}
+        given = {k: body[k] for k in ("title", "artist") if k in body}
+        if not given or not all(isinstance(v, str) for v in given.values()):
+            return 400, {"error": 'ต้องส่ง "title" หรือ "artist" เป็นข้อความ'}
+        try:
+            item = self.setlist.set_details(item_id, **given)
+        except KeyError:
+            return 404, {"error": "ไม่พบเพลงนี้ในคิว"}
+        except ValueError as exc:
+            return 400, {"error": str(exc)}
+        with self._lock:
+            now = self._state.get("now_playing")
+            if isinstance(now, dict) and now.get("id") == item_id:
+                self._state["now_playing"] = {**now, "title": item.title,
+                                              "artist": item.artist}
+        self._sync_queue()
+        return 200, {"item": self._row(item, self._profile())}
+
+    def api_queue_move(self, body: dict) -> tuple[int, dict]:
+        """Move a song `before` or `after` another one."""
+        item_id = str(body.get("id") or "").strip()
+        place = {k: body[k] for k in ("before", "after") if k in body}
+        if (not item_id or len(place) != 1 or item_id in place.values()
+                or not all(isinstance(v, str) and v for v in place.values())):
+            return 400, {"error": ('ต้องส่ง "id" และ "before" หรือ "after" '
+                                   "(รหัสของอีกเพลง) อย่างใดอย่างหนึ่ง")}
+        try:
+            self.setlist.move(item_id, **place)
+        except KeyError:
+            return 404, {"error": "ไม่พบเพลงนี้ในคิว"}
+        self._sync_queue()
+        return 200, {"items": self.snapshot()["queue"]}
+
+    def api_queue_retry(self, body: dict) -> tuple[int, dict]:
+        """Separate a failed song again, keeping its place, name and key."""
+        item_id = str(body.get("id") or "").strip()
+        if not item_id:
+            return 400, {"error": "กรุณาระบุรหัสเพลง (id)"}
+        item = self.setlist.get(item_id)
+        if item is None:
+            return 404, {"error": "ไม่พบเพลงนี้ในคิว"}
+        refused = 409, {"error": "ลองแยกใหม่ได้เฉพาะเพลงที่แยกไม่สำเร็จ"}
+        if item.status != "failed":
+            return refused
+        if "://" not in item.source and not os.path.isfile(item.source):
+            return 400, {"error": f"ไม่พบไฟล์เพลง: {item.source}"}
+        try:
+            item = self.setlist.retry(item_id)
+        except KeyError:
+            return 404, {"error": "ไม่พบเพลงนี้ในคิว"}
+        except ValueError:
+            return refused
+        self._sync_queue()
+        return 200, {"item": self._row(item, self._profile())}
+
     def api_queue_run(self) -> tuple[int, dict]:
         """Start the pre-render worker (reused while it is alive)."""
         if self._stage is not None:
@@ -1605,6 +1672,7 @@ class ControlPanel:
                     "running": False,
                     "error": None,
                     "now_playing": {"id": item.id, "title": item.title,
+                                    "artist": item.artist,
                                     "position_s": 0.0,
                                     "duration_s": duration_s,
                                     "transpose": shift},
@@ -2360,7 +2428,8 @@ class _PanelHandler(BaseHTTPRequestHandler):
                         "/api/live", "/api/demo",
                         "/api/queue/add", "/api/queue/remove",
                         "/api/queue/run", "/api/queue/play", "/api/queue/stop",
-                        "/api/queue/transpose",
+                        "/api/queue/transpose", "/api/queue/edit",
+                        "/api/queue/move", "/api/queue/retry",
                         "/api/playback", "/api/panic"):
             self._refuse(404, "ไม่พบเส้นทางนี้ (404)")
             return
@@ -2392,6 +2461,12 @@ class _PanelHandler(BaseHTTPRequestHandler):
             code, obj = panel.api_queue_play(body)
         elif path == "/api/queue/transpose":
             code, obj = panel.api_queue_transpose(body)
+        elif path == "/api/queue/edit":
+            code, obj = panel.api_queue_edit(body)
+        elif path == "/api/queue/move":
+            code, obj = panel.api_queue_move(body)
+        elif path == "/api/queue/retry":
+            code, obj = panel.api_queue_retry(body)
         elif path == "/api/playback":
             code, obj = panel.api_playback(body)
         elif path == "/api/panic":

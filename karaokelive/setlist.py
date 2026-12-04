@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import urllib.parse
 from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
@@ -25,6 +26,8 @@ from .transpose import CLI_RANGE, check_semitones
 
 #: Allowed `Item.status` values.
 STATUSES = ("pending", "rendering", "ready", "failed")
+#: Longest title or artist a song can be given.
+MAX_NAME_CHARS = 200
 
 _URL_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
 
@@ -61,6 +64,22 @@ def _default_title(source: str) -> str:
     return name or source
 
 
+def _clean_name(value: object) -> str:
+    """`value` as one line of text fit to show; a Thai `ValueError` if unfit."""
+    if not isinstance(value, str):
+        raise ValueError("ชื่อเพลงและศิลปินต้องเป็นข้อความ")
+    kept = "".join(c for c in value
+                   if c.isspace() or unicodedata.category(c) != "Cc")
+    name = " ".join(kept.split())
+    if len(name) > MAX_NAME_CHARS:
+        raise ValueError(f"ชื่อยาวเกินไป (สูงสุด {MAX_NAME_CHARS} ตัวอักษร)")
+    try:
+        name.encode("utf-8")  # half of a surrogate pair cannot be saved
+    except UnicodeEncodeError as exc:
+        raise ValueError("ชื่อมีอักขระที่บันทึกไม่ได้") from exc
+    return name
+
+
 def _stable_id(source: str) -> str:
     """8 hex chars derived from the source, so the id survives re-adds."""
     return hashlib.sha256(source.encode("utf-8")).hexdigest()[:8]
@@ -91,6 +110,7 @@ class Item:
     mode: str | None = None  # "major" or "minor"
     song_low: float | None = None  # sung range (MIDI) from the vocals stem
     song_high: float | None = None
+    artist: str | None = None  # typed by the user; changed by `set_details`
 
 
 class Setlist:
@@ -151,8 +171,79 @@ class Setlist:
                     return True
             return False
 
+    def _index_locked(self, id: str) -> int:
+        """Caller must hold `self._lock`; unknown ids raise `KeyError`."""
+        for index, item in enumerate(self._items):
+            if item.id == id:
+                return index
+        raise KeyError(f"unknown queue id: {id}")
+
+    def _replace_locked(self, index: int, **changes) -> Item:
+        updated = replace(self._items[index], **changes)
+        self._items[index] = updated
+        self._write_locked()
+        return _copy_item(updated)
+
+    def set_details(self, id: str, title: str | None = None,
+                    artist: str | None = None) -> Item:
+        """Rename a song; `None` leaves a field as it is.
+
+        An empty title goes back to the file's name and an empty artist is
+        dropped. Unknown ids raise `KeyError`, unusable text a Thai
+        `ValueError`.
+        """
+        title = None if title is None else _clean_name(title)
+        artist = None if artist is None else _clean_name(artist)
+        with self._lock:
+            index = self._index_locked(id)
+            changes: dict = {}
+            if title is not None:
+                changes["title"] = (title or
+                                    _default_title(self._items[index].source))
+            if artist is not None:
+                changes["artist"] = artist or None
+            return self._replace_locked(index, **changes)
+
+    def move(self, id: str, before: str | None = None,
+             after: str | None = None) -> None:
+        """Put a song just before, or just after, another one.
+
+        The order of the queue is the order songs come up and are separated in.
+        `ValueError` unless exactly one other song is named, `KeyError` for an
+        unknown id.
+        """
+        if (before is None) == (after is None):
+            raise ValueError("move needs one of `before` or `after`")
+        other = after if before is None else before
+        if other == id:
+            raise ValueError("a song cannot move next to itself")
+        with self._lock:
+            item = self._items[self._index_locked(id)]
+            self._index_locked(other)  # refuse before anything has moved
+            order = [entry for entry in self._items if entry is not item]
+            at = next(n for n, entry in enumerate(order) if entry.id == other)
+            order.insert(at if before is not None else at + 1, item)
+            self._items = order
+            self._write_locked()
+
+    def retry(self, id: str) -> Item:
+        """Make a failed song wait to be separated again, where it stands.
+
+        Its name and the wanted key stay. `KeyError` for an unknown id,
+        `ValueError` for a song that has not failed.
+        """
+        with self._lock:
+            index = self._index_locked(id)
+            item = self._items[index]
+            if item.status != "failed":
+                raise ValueError(f"not a failed song: {id}")
+            length = item.duration_s or self._probe_duration(item.source)
+            return self._replace_locked(index, status="pending", error=None,
+                                        instrumental=None, stems=None,
+                                        duration_s=length)
+
     def items(self) -> list[Item]:
-        """All items, oldest first; copies, so mutating them is harmless."""
+        """All items in queue order; copies, so mutating them is harmless."""
         with self._lock:
             return [_copy_item(item) for item in self._items]
 
@@ -165,12 +256,12 @@ class Setlist:
             return None
 
     def next_pending(self) -> Item | None:
-        """Oldest `pending` item (newest last), or `None` when the queue is dry."""
+        """The first `pending` item in queue order, or `None` when none waits."""
         with self._lock:
-            pending = [item for item in self._items if item.status == "pending"]
-            if not pending:
-                return None
-            return _copy_item(min(pending, key=lambda item: item.added_at))
+            for item in self._items:
+                if item.status == "pending":
+                    return _copy_item(item)
+            return None
 
     def set_transpose(self, id: str, semitones: int,
                       auto_fit: bool = False) -> Item:
@@ -296,6 +387,8 @@ class Setlist:
                 if not all(key in entry for key in ("id", "title", "source")):
                     continue
                 item = Item(**{k: v for k, v in entry.items() if k in known})
+                if not isinstance(item.artist, str) or not item.artist.strip():
+                    item.artist = None
                 shift = item.transpose
                 if not (type(shift) is int
                         and CLI_RANGE[0] <= shift <= CLI_RANGE[1]):
@@ -304,4 +397,5 @@ class Setlist:
             self._items = items
 
 
-__all__ = ["Item", "Setlist", "STATUSES", "default_state_dir"]
+__all__ = ["Item", "MAX_NAME_CHARS", "Setlist", "STATUSES",
+           "default_state_dir"]

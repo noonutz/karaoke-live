@@ -639,7 +639,8 @@ def cmd_queue_list(_args) -> int:
     for item in items:
         status = QUEUE_STATUS_TH.get(item.status, item.status)
         duration = _fmt_duration(item.duration_s)
-        print(f"[{status}] {item.title} ({item.id}) {duration}{_wish(item)}")
+        name = f"{item.title} — {item.artist}" if item.artist else item.title
+        print(f"[{status}] {name} ({item.id}) {duration}{_wish(item)}")
     return 0
 
 
