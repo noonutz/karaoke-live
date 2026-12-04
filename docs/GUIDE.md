@@ -164,6 +164,8 @@ the ready stems with zero separation latency.
   started, and the song is separated again next time. `kill -9` (Force Quit) cannot be caught:
   `demucs` then runs on until the song is done, unless you end it yourself
   (`pkill -f demucs.separate`).
+- Each song's stems go in a folder of its own, `stems/<song id>/`, so two files with the same
+  name never share one. Songs separated by 0.2.0 or older keep the paths recorded in the queue.
 - Playback of a ready item replaces the capture source, so the panel is playing the file
   rather than your system audio; stop it to go back.
 - Stems stream from disk block by block with the stdlib `wave` module — nothing loads a whole
@@ -184,7 +186,20 @@ the ready stems with zero separation latency.
 - The page and the overlay load no file from the internet. The font is Anuphan (SIL Open Font
   License, `karaokelive/web/fonts/OFL.txt`).
 - To control it from a phone on the same network, start it with `--host 0.0.0.0` and open
-  `http://<computer-address>:8765`. There is no password: anyone on that network can control it.
+  `http://<computer-address>:8765`, with the address in numbers, such as
+  `http://192.168.1.5:8765`. To open it by a machine name, such as `studio.local`, add
+  `--allow-host studio.local` (repeat it for more names). There is no password: anyone on that
+  network can control it.
+- Other web pages open in your browser cannot command the panel or read it. A request must name
+  the panel in `Host` (`localhost`, `127.0.0.1`, `[::1]`, a numeric address once `--host` faces
+  the network, or an `--allow-host` name, with the panel's own port), an `Origin`, when sent,
+  must be that same `http://` address, and no CORS headers are sent. So a tunnel or port
+  forward has to keep the port number.
+- A script or a Stream Deck button that sends a POST has to send JSON:
+
+  ```bash
+  curl -H "Content-Type: application/json" -d '{}' http://127.0.0.1:8765/api/panic
+  ```
 
 ## Engines, in detail
 

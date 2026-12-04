@@ -4,6 +4,25 @@ The notable changes to karaoke-live. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-04
+
+### Security
+
+- Another web page open in the same browser could start, stop and reconfigure the panel, and, by pointing a domain name at your computer (DNS rebinding), read your queue with its file paths. The panel now answers only requests addressed to itself and refuses those that other pages make.
+
+### Changed
+
+- Scripts, Stream Deck buttons and other tools that send a POST to the panel must now send `Content-Type: application/json`; anything else gets 415.
+- Opening the panel by a machine name, such as `studio.local`, now needs `ui --allow-host studio.local`. With `--host`, numeric addresses work as before.
+
+### Fixed
+
+- Two songs with the same file name in different folders no longer share, and overwrite, one set of stems. If two such songs were separated by an earlier version, remove both from the queue and add them again.
+- Stopping karaoke-live also stops the `demucs` it started; a `kill` could leave it separating for up to an hour.
+- A missing file, a folder or a file that is not audio, given to `file`, `key`, `range --from-file` or `prerender`, is reported in one line instead of a Python traceback, and so is a failed `prerender`.
+- A browser that drops its connection no longer prints a traceback in the panel's terminal.
+- Ctrl-C in `ui --demo` no longer says an unfinished key change will be done next time.
+
 ## [0.2.0] - 2026-12-04
 
 ### Changed
@@ -71,5 +90,6 @@ The first tagged release.
 - Shifts near an octave (±12) are lower quality: a short hit can move by up to about 15 ms (centre of energy) and sound processed. Figures are in [docs/GUIDE.md](https://github.com/noonutz/karaoke-live/blob/v0.1.0/docs/GUIDE.md#changing-the-key).
 - The live engines cannot change key in real time; only files and queued songs can be shifted.
 
+[0.2.1]: https://github.com/noonutz/karaoke-live/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/noonutz/karaoke-live/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/noonutz/karaoke-live/releases/tag/v0.1.0
