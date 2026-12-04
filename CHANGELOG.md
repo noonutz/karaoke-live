@@ -28,7 +28,7 @@ The notable changes to karaoke-live. The format follows
 
 ### Known limitations
 
-- The overlay was checked in headless Chromium 159 on Linux only: not inside OBS, and not on the Chromium 127 that OBS 32 uses. The panel changes were not tried on a real phone, in Safari or in Firefox.
+- The overlay was checked in headless Chromium on Linux only (159, and 127, the version OBS 32 uses), not inside OBS. The panel changes were not tried on a real phone, in Safari or in Firefox.
 - The unplugging step of `doctor`, and `demucs` on a real song, have not been run on a Mac or with a real device; tests use stand-ins.
 - The hardware items under 0.1.0 are still not verified.
 
