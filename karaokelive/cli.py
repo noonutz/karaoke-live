@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, audio_io
+from . import __version__, audio_io, realtime
 from . import transpose
 from .engines import ENGINES, create_engine
 from .engines.demucs_ml import require_demucs
@@ -342,10 +342,10 @@ def cmd_range(args) -> int:
                   file=sys.stderr)
             return 2
         try:
-            import sounddevice as sd
-        except Exception:
-            print("อัดเสียงไม่ได้: ไม่พบ sounddevice — "
-                  "ใช้ karaokelive range --from-file <audio> แทน",
+            sd = realtime._sd()
+        except SetupProblem as exc:
+            print(f"อัดเสียงไม่ได้: {exc}\n"
+                  "หรือใช้ karaokelive range --from-file <audio> แทน",
                   file=sys.stderr)
             return 1
         try:

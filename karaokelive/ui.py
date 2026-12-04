@@ -21,6 +21,7 @@ Routes (all JSON is `application/json; charset=utf-8`):
 * `POST /api/config`  -> partial config update; 409 while running
 * `POST /api/start` / `POST /api/stop` -> new state, or 400 + device list
 * `GET /api/devices`  -> `{"input": [...], "output": [...]}`
+  (plus `"error"` when the audio library is missing)
 * `GET /api/queue`    -> `{"items": [...]}` (the pre-render queue)
 * `POST /api/queue/add {"source", "title"?}` -> 200 `{"item": ...}`;
   400 (Thai) on duplicate source or missing file
@@ -353,9 +354,9 @@ class FilePlayer:
         if data.size == 0 or data.ndim != 2:
             return "เปิดไฟล์เสียงไม่ได้ (ไฟล์เสียงไม่ถูกต้อง)"
         try:
-            import sounddevice as sd
-        except Exception:
-            return "ไม่พบ sounddevice: ติดตั้งด้วย pip install sounddevice"
+            sd = realtime._sd()
+        except SetupProblem as exc:
+            return str(exc)
         try:
             dev = None
             if self._output:
@@ -455,9 +456,9 @@ class StemPlayback(StemPlayer):
             self._thread.start()
             return None
         try:
-            import sounddevice as sd
-        except Exception:
-            return "ไม่พบ sounddevice: ติดตั้งด้วย pip install sounddevice"
+            sd = realtime._sd()
+        except SetupProblem as exc:
+            return str(exc)
         try:
             dev = None
             if self._output:
@@ -764,9 +765,16 @@ class ControlPanel:
         self._engine_failures = 0
 
     def device_lists(self) -> dict:
-        """Split the device table into capture/playback candidates."""
+        """Split the device table into capture/playback candidates.
+
+        `error` is added when the audio library itself is missing, with the
+        command that fixes it.
+        """
+        problem = None
         try:
             rows = realtime.list_devices()
+        except SetupProblem as exc:
+            rows, problem = [], str(exc)
         except Exception:
             rows = []
         with self._lock:
@@ -774,6 +782,7 @@ class ControlPanel:
         return {
             "input": [r for r in rows if r.get("inputs", 0) > 0],
             "output": [r for r in rows if r.get("outputs", 0) > 0],
+            **({"error": problem} if problem else {}),
         }
 
     def index_html(self) -> bytes:
@@ -872,13 +881,15 @@ class ControlPanel:
             output = self._state["output"]
         if not self.demo:
             if not capture or not output:
-                msg = "กรุณาเลือกอุปกรณ์รับเสียงและอุปกรณ์เล่นเสียงก่อนกดเริ่ม"
+                devices = self.device_lists()
+                msg = devices.get("error") or (
+                    "กรุณาเลือกอุปกรณ์รับเสียงและอุปกรณ์เล่นเสียงก่อนกดเริ่ม")
                 self._fail(msg)
-                return 400, {"error": msg, "devices": self.device_lists()}
+                return 400, {"error": msg, "devices": devices}
             try:
                 self._in_dev = realtime.find_device(capture, want_input=True)
                 self._out_dev = realtime.find_device(output, want_input=False)
-            except realtime.DeviceNotFound as exc:
+            except (realtime.DeviceNotFound, SetupProblem) as exc:
                 msg = str(exc)
                 self._fail(msg)
                 return 400, {"error": msg, "devices": self.device_lists()}
@@ -1579,12 +1590,7 @@ class ControlPanel:
         return create_engine(kind, SAMPLE_RATE, level)
 
     def _run_audio(self) -> None:
-        try:
-            import sounddevice as sd
-        except Exception as exc:
-            raise RuntimeError(
-                "ไม่พบ sounddevice: ติดตั้งด้วย pip install sounddevice"
-            ) from exc
+        sd = realtime._sd()
         engine = self._build_engine()
         # Reset engine state so a second run never starts with a biquad tail
         # or a half-filled demucs buffer (a no-op for a fresh engine).
