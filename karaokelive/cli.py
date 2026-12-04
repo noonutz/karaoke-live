@@ -21,7 +21,7 @@ from . import __version__, audio_io, realtime
 from . import transpose
 from .engines import ENGINES, create_engine
 from .engines.demucs_ml import require_demucs
-from .errors import SetupProblem
+from .errors import SetupProblem, UnreadableInput
 from .keydetect import NOTE_NAMES, detect_key, transpose_key
 from .range import Profile, estimate_range, fit_song, midi_to_name, name_to_midi
 from .realtime import LiveRouter, format_devices, list_devices
@@ -380,6 +380,7 @@ def cmd_prerender(args) -> int:
     import shutil
     import subprocess
 
+    audio_io.probe(args.input)  # refuse a bad file before demucs does, loudly
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
     python = sys.executable
@@ -744,7 +745,7 @@ def main(argv: list[str] | None = None) -> int:
         except KeyboardInterrupt:
             _say("\nยกเลิกแล้ว", sys.stderr)
             return 130
-        except SetupProblem as exc:
+        except (SetupProblem, UnreadableInput) as exc:
             _say(f"error: {exc}", sys.stderr)
             return 1
 

@@ -45,6 +45,7 @@ from typing import Literal
 import numpy as np
 
 from . import audio_io
+from .errors import UnreadableInput
 from .stem_player import STEMS
 
 #: Semitones accepted by the command line and by this module.
@@ -611,11 +612,14 @@ def shift_stems(stems: Mapping[str, str], semitones: int,
                 del data
                 audio_io.save(work / f"{name}.wav", shifted, STEM_RATE, bits=16)
                 del shifted
-            except subprocess.CalledProcessError as exc:
+            except (subprocess.CalledProcessError, UnreadableInput) as exc:
                 _check(cancel)
+                why = (f"ffmpeg exit {exc.returncode}"
+                       if isinstance(exc, subprocess.CalledProcessError)
+                       else str(exc))
                 raise RuntimeError(
                     f"เลื่อนคีย์สเต็ม {name} ({stems[name]}) ไม่สำเร็จ "
-                    f"(ffmpeg exit {exc.returncode})") from exc
+                    f"({why})") from exc
         with _publish_lock:
             if shifted_stem_paths(stems, semitones) is None:
                 _remove_shift_dir(folder)  # an incomplete leftover, if any
