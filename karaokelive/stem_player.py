@@ -10,10 +10,12 @@ a stem at the wrong sample rate raises `ValueError` naming the file.
 Positions are integer frame counts, so a loop wraps sample-exactly and
 never drifts. Threading: one `StemPlayer` is driven by a single audio
 callback thread; `set_gain`/`seek`/`set_loop` from another thread take
-effect on the next `read`.
+effect on the next `read`. `retarget` swaps the four files under the same
+position (for a key change) and is safe against a concurrent `read`.
 """
 from __future__ import annotations
 
+import threading
 import wave
 from collections.abc import Mapping
 
@@ -21,6 +23,9 @@ import numpy as np
 
 #: Stem names (`separate_file` writes these four WAVs per track).
 STEMS = ("vocals", "drums", "bass", "other")
+
+#: Length of the crossfade from the old files to the new ones in `retarget`.
+_FADE_S = 0.02
 
 
 class StemPlayer:
@@ -51,6 +56,9 @@ class StemPlayer:
         self._gains = {stem: 1.0 for stem in STEMS}
         self._loop: tuple[int, int | None] | None = None
         self._closed = False
+        self._lock = threading.Lock()  # read() vs retarget()/close()
+        self._tail: np.ndarray | None = None  # old audio still fading out
+        self._faded = 0  # frames of that fade already played
 
     @staticmethod
     def _open(path: str) -> wave.Wave_read | None:
@@ -108,7 +116,9 @@ class StemPlayer:
         """Jump to `seconds` (clamped to `[0, duration_s]`)."""
         self._ensure_open()
         frame = int(round(float(seconds) * self.sample_rate))
-        self._pos = min(max(frame, 0), self._frames)
+        with self._lock:
+            self._pos = min(max(frame, 0), self._frames)
+            self._tail = None
 
     def set_loop(self, start_s: float | None,
                  end_s: float | None) -> None:
@@ -133,16 +143,57 @@ class StemPlayer:
                 return
         self._loop = (start, end)
 
+    def retarget(self, paths: Mapping[str, str]) -> None:
+        """Continue from the current frame with another set of the four stems.
+
+        Gains and the loop stay. The next 20 ms crossfade from the old audio so
+        the swap does not click; the old files are closed before this returns.
+        All four files must open at the player's sample rate, otherwise a
+        `ValueError` is raised and playback carries on unchanged.
+        """
+        self._ensure_open()
+        streams: dict[str, wave.Wave_read | None] = {}
+        try:
+            for stem in STEMS:
+                path = paths.get(stem)
+                stream = streams[stem] = self._open(path) if path else None
+                if stream is None:
+                    raise ValueError(f"เปิดสเต็ม {stem} ({path}) ไม่ได้")
+                if stream.getframerate() != self.sample_rate:
+                    raise ValueError(
+                        f"สเต็ม {stem} ({path}) มี sample rate "
+                        f"{stream.getframerate()} แต่ต้องการ {self.sample_rate}")
+            with self._lock:
+                self._ensure_open()
+                here = self._pos
+                tail = self._mix(int(_FADE_S * self.sample_rate))
+                old, self._streams = self._streams, streams
+                streams = old  # closed below
+                self._paths = {stem: str(paths[stem]) for stem in STEMS}
+                self._frames = max(s.getnframes()
+                                   for s in self._streams.values())
+                self.duration_s = self._frames / float(self.sample_rate)
+                self._pos = min(here, self._frames)
+                self._tail, self._faded = (tail if len(tail) else None), 0
+        finally:
+            self._close_streams(streams)
+
     def close(self) -> None:
         """Close every stem file; a second `close()` is harmless."""
-        for stream in self._streams.values():
+        with self._lock:
+            self._close_streams(self._streams)
+            self._streams = {stem: None for stem in STEMS}
+            self._tail = None
+            self._closed = True
+
+    @staticmethod
+    def _close_streams(streams: Mapping[str, wave.Wave_read | None]) -> None:
+        for stream in streams.values():
             if stream is not None:
                 try:
                     stream.close()
                 except Exception:
                     pass
-        self._streams = {stem: None for stem in STEMS}
-        self._closed = True
 
     # -- playback -------------------------------------------------------
 
@@ -153,8 +204,30 @@ class StemPlayer:
         loop covering it (possibly zero rows). Raises `ValueError` after
         `close()`.
         """
-        self._ensure_open()
-        want = max(int(frames), 0)
+        with self._lock:
+            self._ensure_open()
+            out = self._mix(max(int(frames), 0))
+            if self._tail is not None:
+                self._fade_in(out)
+            return out
+
+    # -- internals ------------------------------------------------------
+
+    def _fade_in(self, out: np.ndarray) -> None:
+        """Blend the tail of the previous files into the start of `out`."""
+        assert self._tail is not None
+        total = len(self._tail)
+        count = min(len(out), total - self._faded)
+        weight = ((np.arange(self._faded, self._faded + count) + 1)
+                  / float(total)).astype(np.float32)[:, None]
+        old = self._tail[self._faded:self._faded + count]
+        out[:count] = out[:count] * weight + old * (1.0 - weight)
+        self._faded += count
+        if self._faded >= total:
+            self._tail = None
+
+    def _mix(self, want: int) -> np.ndarray:
+        """Read up to `want` frames from the current files and advance."""
         if want == 0:
             return np.zeros((0, 2), dtype=np.float32)
         out = np.zeros((want, 2), dtype=np.float32)
@@ -172,8 +245,6 @@ class StemPlayer:
             got += chunk
             self._pos += chunk
         return out[:got]
-
-    # -- internals ------------------------------------------------------
 
     def _ensure_open(self) -> None:
         if self._closed:

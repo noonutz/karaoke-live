@@ -7,10 +7,13 @@ from __future__ import annotations
 import json
 import re
 import tempfile
+import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -60,6 +63,31 @@ def _post(base: str, path: str, body: dict):
         finally:
             exc.close()
         return exc.code, payload
+
+
+class StartTests(unittest.TestCase):
+    def test_a_name_lookup_that_hangs_does_not_delay_the_panel(self):
+        # On macOS CI, looking up the name of 127.0.0.1 took about 35 s.
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        panel = ControlPanel(port=0, demo=True,
+                             setlist=Setlist(path=f"{tmp.name}/setlist.json"))
+        self.addCleanup(panel.shutdown)
+        answered = threading.Event()
+
+        def unanswered(name=""):
+            answered.wait(10)
+            return name
+
+        with mock.patch("socket.getfqdn", side_effect=unanswered) as lookup:
+            began = time.monotonic()
+            panel.start_in_background()
+            status, _ctype, _raw = _get(
+                f"http://127.0.0.1:{panel.bound_port}", "/")
+            took = time.monotonic() - began
+        self.assertEqual(status, 200)
+        self.assertLess(took, 5.0)
+        lookup.assert_not_called()
 
 
 class PanelTests(unittest.TestCase):

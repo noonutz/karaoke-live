@@ -2,20 +2,73 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
+import os
+import shlex
+import signal
+import subprocess
 import sys
+import threading
+import time
+from collections.abc import Iterator
 from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
 
-from . import audio_io
+from . import __version__, audio_io
+from . import transpose
 from .engines import ENGINES, create_engine
-from .keydetect import NOTE_NAMES, detect_key
+from .keydetect import NOTE_NAMES, detect_key, transpose_key
 from .range import Profile, estimate_range, fit_song, midi_to_name, name_to_midi
 from .realtime import LiveRouter, format_devices, list_devices
 
 DEFAULT_SR = 48000
+
+#: A stop request repeated this long after the first one ends the process at once.
+_FORCE_STOP_S = 5.0
+
+
+@contextlib.contextmanager
+def _stoppable() -> Iterator[None]:
+    """Ctrl-C, SIGTERM and a closed terminal all stop a command the same way.
+
+    The first one raises `KeyboardInterrupt`. Repeats are ignored, so they cannot
+    cut the cleanup short or end in a traceback; only one sent `_FORCE_STOP_S`
+    later forces the process out. A signal that is already ignored or handled
+    (``nohup``, a background job) is left alone.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    first: list[float] = []
+
+    def stop(_signum, _frame) -> None:
+        if not first:
+            first.append(time.monotonic())
+            raise KeyboardInterrupt
+        if time.monotonic() - first[0] >= _FORCE_STOP_S:
+            os._exit(130)
+
+    replaced = {}
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)  # Windows has no SIGHUP
+        if number is not None and signal.getsignal(number) in (
+                signal.SIG_DFL, signal.default_int_handler):
+            replaced[number] = signal.signal(number, stop)
+    try:
+        yield
+    finally:
+        if not first:  # once stopping, stay deaf until the process is gone
+            for number, handler in replaced.items():
+                signal.signal(number, handler)
+
+
+def _say(text: str, stream=None) -> None:
+    """Print a closing message; the terminal may already be gone."""
+    with contextlib.suppress(OSError):
+        print(text, file=stream or sys.stdout, flush=True)
 
 
 def _level(value: str) -> float:
@@ -25,6 +78,55 @@ def _level(value: str) -> float:
     if not 0.0 <= level <= 1.0:
         raise argparse.ArgumentTypeError("vocal level is 0-100 (%) or 0.0-1.0")
     return level
+
+
+def _transpose_arg(value: str) -> int | str:
+    """``--transpose``: a whole number of semitones, or ``auto``."""
+    if value.strip().lower() == "auto":
+        return "auto"
+    try:
+        return transpose.check_semitones(int(value))
+    except ValueError:
+        low, high = transpose.CLI_RANGE
+        raise argparse.ArgumentTypeError(
+            f"ต้องเป็นจำนวนเต็ม {low} ถึง +{high} หรือ auto (ได้ {value!r})")
+
+
+def _saved_profile() -> Profile | None:
+    """The range profile for ``--transpose auto``; explains when there is none."""
+    profile = Profile.load()
+    if profile is None:
+        print('error: --transpose auto ต้องรู้ช่วงเสียงของคุณก่อน — '
+              'ใช้ karaokelive range --set "A2:C5" '
+              'หรือ karaokelive range --record 15', file=sys.stderr)
+    return profile
+
+
+def _key_change(key, semitones: int) -> str:
+    """e.g. ``A minor → G minor (-2)`` for a `KeyResult`."""
+    tonic, camelot = transpose_key(key.key, key.mode, semitones)
+    return (f"{key.key} {key.mode} → {tonic} {key.mode} ({semitones:+d}, "
+            f"Camelot {camelot})")
+
+
+def _quote(text: str) -> str:
+    """`text` quoted for the shell the user is likely to paste it into."""
+    if os.name == "nt":
+        return subprocess.list2cmdline([text])
+    return shlex.quote(text)
+
+
+def _auto_shift(data: np.ndarray, sample_rate: int,
+                profile: Profile) -> int | None:
+    """Shift advised for this audio, or `None` when no range can be measured."""
+    try:
+        song = estimate_range(data, sample_rate)
+    except ValueError:
+        return None
+    fit = fit_song(song.low_midi, song.high_midi, profile)
+    print(f"ช่วงเสียงเพลง: {song.notes} — {fit.message}")
+    low, high = transpose.CLI_RANGE
+    return max(low, min(high, int(fit.shift)))
 
 
 def _engine(args, sample_rate: int):
@@ -39,11 +141,26 @@ def _engine(args, sample_rate: int):
 
 
 def cmd_devices(_args) -> int:
-    print(format_devices(list_devices()))
+    try:
+        rows = list_devices()
+    except Exception as exc:
+        print(f"error: แสดงอุปกรณ์เสียงไม่ได้ — {exc}", file=sys.stderr)
+        return 1
+    print(format_devices(rows))
     return 0
 
 
 def cmd_file(args) -> int:
+    profile = None
+    if args.transpose == "auto":
+        profile = _saved_profile()
+        if profile is None:
+            return 2
+    if (args.transpose != 0 and args.method == "rubberband"
+            and not transpose.has_rubberband()):
+        print("error: ffmpeg ตัวนี้ไม่มี filter rubberband — ใช้ --method hybrid",
+              file=sys.stderr)
+        return 2
     info = audio_io.probe(args.input)
     if info.channels == 1 and args.engine == "center":
         print("warning: the source is mono -- center removal needs stereo; "
@@ -52,6 +169,13 @@ def cmd_file(args) -> int:
     print(f"loading {args.input} ({info.duration_s:.1f}s, {info.sample_rate} Hz, "
           f"{info.channels} ch) -> {sample_rate} Hz stereo")
     data = audio_io.load(args.input, sample_rate)
+    semitones = args.transpose
+    if semitones == "auto":
+        semitones = _auto_shift(data, sample_rate, profile)
+        if semitones is None:
+            print("error: ประเมินช่วงเสียงเพลงไม่ได้ (เสียงร้องน้อยเกินไป) — "
+                  "ระบุเอง เช่น --transpose -2", file=sys.stderr)
+            return 1
     engine = _engine(args, sample_rate)
     block = 8192
     chunks = []
@@ -72,6 +196,19 @@ def cmd_file(args) -> int:
         out = out[engine.latency_frames:engine.latency_frames + total]
     out = np.ascontiguousarray(out[:total] if len(out) >= total
                                else np.pad(out, ((0, total - len(out)), (0, 0))))
+    if semitones:
+        # Vocals are cut first: the engines work on the song as recorded.
+        try:
+            shifted = transpose.shift(out, sample_rate, semitones,
+                                      method=args.method)
+        except (ValueError, RuntimeError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        out = shifted.samples
+        print(f"เลื่อนคีย์: {_key_change(detect_key(data, sample_rate), semitones)}"
+              f" วิธี {shifted.method}")
+    elif args.transpose == "auto":
+        print("ไม่ต้องเลื่อนคีย์")
     audio_io.save(args.output, out, sample_rate)
     peak = float(np.max(np.abs(out))) if len(out) else 0.0
     print(f"wrote {args.output}  ({total / sample_rate:.1f}s, peak {peak:.3f})")
@@ -84,7 +221,11 @@ def cmd_live(args) -> int:
     router = LiveRouter(engine, args.capture, args.output, sample_rate,
                         args.blocksize)
     print("Ctrl-C to stop")
-    router.run(seconds=args.seconds)
+    try:
+        router.run(seconds=args.seconds)
+    except Exception as exc:  # missing library, busy or unplugged device
+        print(f"error: เล่นสดไม่ได้ — {exc}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -130,6 +271,17 @@ def cmd_key(args) -> int:
             fit = fit_song(song.low_midi, song.high_midi, profile)
             print(f"ช่วงเสียงเพลง: {song.notes} "
                   f"(กว้าง {song.semitones():.1f} semitone) — {fit.message}")
+            low, high = transpose.CLI_RANGE
+            shift = max(low, min(high, int(fit.shift)))
+            if shift:
+                source = Path(args.input)
+                target = source.with_name(f"{source.stem}_key{shift:+d}.wav")
+                print(f"คีย์หลังเลื่อน: {_key_change(result, shift)}")
+                print("ตัดเสียงร้องพร้อมเลื่อนคีย์: karaokelive file "
+                      f"{_quote(str(source))} {_quote(str(target))} "
+                      f"--transpose {shift}")
+                print("หรือใส่คิว: karaokelive queue add "
+                      f"{_quote(str(source))} --transpose {shift}")
     return 0
 
 
@@ -243,7 +395,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="karaokelive",
         description="Reduce lead vocals from any audio, live or offline.",
     )
-    parser.add_argument("--version", action="version", version="karaokelive 0.1.0")
+    parser.add_argument("--version", action="version",
+                        version=f"karaokelive {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("devices", help="list audio devices").set_defaults(func=cmd_devices)
@@ -271,6 +424,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_file.add_argument("input")
     p_file.add_argument("output")
     add_engine_options(p_file)
+    p_file.add_argument("--transpose", type=_transpose_arg, default=0,
+                        metavar="N|auto",
+                        help="shift the key by N semitones (-12..+12), or auto "
+                             "to fit your saved vocal range")
+    p_file.add_argument("--method", choices=transpose.METHODS,
+                        default=transpose.DEFAULT_METHOD,
+                        help="how to shift the key (default: hybrid; rubberband "
+                             "needs an ffmpeg built with it)")
     p_file.set_defaults(func=cmd_file)
 
     p_live = sub.add_parser("live", help="process system audio in real time")
@@ -315,12 +476,26 @@ def build_parser() -> argparse.ArgumentParser:
                       help="synthesize meters/key with no audio device")
     p_ui.set_defaults(func=cmd_ui)
 
+    p_doctor = sub.add_parser(
+        "doctor", help="check this installation step by step and write a report")
+    p_doctor.add_argument("--auto", action="store_true",
+                          help="skip the steps that need a person")
+    p_doctor.add_argument("--with-ml", action="store_true",
+                          help="also separate a song with demucs (downloads weights)")
+    p_doctor.add_argument("--out", default=".", metavar="DIR",
+                          help="where to create the report folder (default: here)")
+    p_doctor.set_defaults(func=cmd_doctor)
+
     p_queue = sub.add_parser("queue", help="pre-render queue of songs to separate")
     qsub = p_queue.add_subparsers(dest="queue_command", required=True)
 
     p_add = qsub.add_parser("add", help="add songs to the queue")
     p_add.add_argument("source", nargs="+")
     p_add.add_argument("--title", default=None)
+    p_add.add_argument("--transpose", type=_transpose_arg, default=0,
+                       metavar="N|auto",
+                       help="key shift to render after separation "
+                            "(-12..+12, or auto from your vocal range)")
     p_add.set_defaults(func=cmd_queue_add)
 
     qsub.add_parser("list", help="list queued songs").set_defaults(
@@ -344,19 +519,38 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def cmd_doctor(args) -> int:
+    from .doctor import run_doctor
+
+    try:
+        return run_doctor(args.out, auto=args.auto, with_ml=args.with_ml)
+    except KeyboardInterrupt:
+        print("\nหยุดการตรวจแล้ว")
+        return 130
+
+
 def cmd_ui(args) -> int:
     from .ui import ControlPanel
 
     panel = ControlPanel(port=args.port, host=args.host, demo=args.demo)
     print(f"เปิดแผงควบคุมที่ http://{args.host}:{args.port} "
-          f"กด Ctrl-C เพื่อหยุด")
+          f"กด Ctrl-C เพื่อหยุด", flush=True)
+    code = 0
     try:
         panel.serve_forever()
     except KeyboardInterrupt:
-        print("\nหยุดแผงควบคุมแล้ว")
+        pass
+    except OSError as exc:
+        _say(f"error: เปิดแผงควบคุมที่พอร์ต {args.port} ไม่ได้ — {exc}",
+             sys.stderr)
+        code = 1
     finally:
+        _say("\nกำลังหยุดแผงควบคุม ...")
+        if panel.rendering_shifts:
+            _say("ยกเลิกการเลื่อนคีย์ที่ยังไม่เสร็จ (จะทำต่อเมื่อเปิดแผงครั้งหน้า)")
         panel.shutdown()
-    return 0
+    _say("หยุดแผงควบคุมแล้ว")
+    return code
 
 
 QUEUE_STATUS_TH = {
@@ -379,6 +573,14 @@ def _fmt_duration(seconds) -> str:
     return f"{total // 60}:{total % 60:02d}"
 
 
+def _wish(item) -> str:
+    """The key wish of a queued item, for one-line listings."""
+    if item.auto_fit:
+        return (f" คีย์อัตโนมัติ ({item.transpose:+d})" if item.transpose
+                else " คีย์อัตโนมัติ")
+    return f" คีย์ {item.transpose:+d}" if item.transpose else ""
+
+
 def cmd_queue_add(args) -> int:
     from .setlist import Setlist
 
@@ -386,17 +588,21 @@ def cmd_queue_add(args) -> int:
         print("error: --title ใช้ได้เมื่อเพิ่มทีละไฟล์เท่านั้น",
               file=sys.stderr)
         return 2
+    auto = args.transpose == "auto"
+    if auto and _saved_profile() is None:
+        return 2
+    shift = 0 if auto else args.transpose
     sl = Setlist()
     failed = 0
     for source in args.source:
         title = args.title if len(args.source) == 1 else None
         try:
-            item = sl.add(source, title=title)
+            item = sl.add(source, title=title, transpose=shift, auto_fit=auto)
         except ValueError as exc:
             print(f"error: {exc}", file=sys.stderr)
             failed = 1
             continue
-        print(f"เพิ่มเข้าคิว: {item.title} ({item.id})")
+        print(f"เพิ่มเข้าคิว: {item.title} ({item.id}){_wish(item)}")
     return failed
 
 
@@ -413,7 +619,7 @@ def cmd_queue_list(_args) -> int:
     for item in items:
         status = QUEUE_STATUS_TH.get(item.status, item.status)
         duration = _fmt_duration(item.duration_s)
-        print(f"[{status}] {item.title} ({item.id}) {duration}")
+        print(f"[{status}] {item.title} ({item.id}) {duration}{_wish(item)}")
     return 0
 
 
@@ -467,27 +673,63 @@ def cmd_queue_run(args) -> int:
                 if item.status == "rendering":
                     print(f"กำลังแยก: {item.title} ({item.id})")
                 elif item.status == "ready":
-                    print(f"พร้อม: {item.title} -> {item.instrumental}")
+                    where = (Path(item.stems["vocals"]).parent if item.stems
+                             else item.instrumental)
+                    print(f"พร้อม: {item.title} -> {where}")
                 elif item.status == "failed":
                     print(f"ผิดพลาด: {item.title} ({item.error})")
-            if not any(item.status in ("pending", "rendering")
-                       for item in sl.items()):
+            # A ready item may still be having its key shifted.
+            if not worker.busy and not any(
+                    item.status in ("pending", "rendering")
+                    for item in sl.items()):
+                _report_shifts(sl, [item.id for item in waiting])
                 print("เสร็จแล้ว")
                 break
     except KeyboardInterrupt:
         # The interrupt lands on this thread only: stop the worker promptly
         # and leave the current item's status untouched (a "rendering" item
         # is picked up again on the next run, never marked failed by this).
+        _say("\nกำลังหยุด ...")
         worker.stop(timeout=5)
-        print("\nหยุดแล้ว")
+        if any(_shift_missing(item) for item in sl.items()):
+            _say("เพลงที่ยังเลื่อนคีย์ไม่เสร็จจะทำต่อเมื่อเปิด karaokelive ui")
+        _say("หยุดแล้ว")
     finally:
         worker.stop(timeout=5)
     return 0
 
 
+def _shift_missing(item) -> bool:
+    """A separated song whose wanted key has not been rendered."""
+    return bool(item.status == "ready" and item.stems and item.transpose
+                and not transpose.shifted_stem_paths(item.stems, item.transpose))
+
+
+def _report_shifts(setlist, ids: list[str]) -> None:
+    """Say which of these songs got the key they asked for."""
+    for item_id in ids:
+        item = setlist.get(item_id)
+        if (item is None or item.status != "ready" or not item.stems
+                or not item.transpose):
+            continue
+        if transpose.shifted_stem_paths(item.stems, item.transpose) is None:
+            print(f"เลื่อนคีย์ไม่สำเร็จ: {item.title} (ยังเล่นคีย์เดิมได้)")
+            continue
+        detail = f"{item.transpose:+d}"
+        if item.key and item.mode:
+            tonic, _camelot = transpose_key(item.key, item.mode, item.transpose)
+            detail = f"{item.key} {item.mode} → {tonic} {item.mode} ({detail})"
+        print(f"เลื่อนคีย์แล้ว: {item.title} {detail}")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    return args.func(args)
+    with _stoppable():
+        try:
+            return args.func(args)
+        except KeyboardInterrupt:
+            _say("\nยกเลิกแล้ว", sys.stderr)
+            return 130
 
 
 if __name__ == "__main__":

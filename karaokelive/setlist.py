@@ -21,6 +21,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 
 from . import audio_io
+from .transpose import CLI_RANGE, check_semitones
 
 #: Allowed `Item.status` values.
 STATUSES = ("pending", "rendering", "ready", "failed")
@@ -84,6 +85,12 @@ class Item:
     error: str | None = None  # failure reason, once failed
     added_at: float = field(default_factory=time.time)
     duration_s: float | None = None  # probed at add time, None when unknown
+    transpose: int = 0  # wanted key shift; changed by `Setlist.set_transpose`
+    auto_fit: bool = False  # the shift follows the singer's range profile
+    key: str | None = None  # tonic detected at render time
+    mode: str | None = None  # "major" or "minor"
+    song_low: float | None = None  # sung range (MIDI) from the vocals stem
+    song_high: float | None = None
 
 
 class Setlist:
@@ -98,13 +105,17 @@ class Setlist:
         self.load_error: str | None = None
         self.load()
 
-    def add(self, source: str, title: str | None = None) -> Item:
+    def add(self, source: str, title: str | None = None,
+            transpose: int = 0, auto_fit: bool = False) -> Item:
         """Queue `source`; a source already queued raises `ValueError`.
+
+        `transpose` / `auto_fit` ask for a key shift once the song is rendered.
 
         The duration is probed when ffprobe can read the file and is `None`
         otherwise -- probing never raises out of `add`.
         """
         norm = _normalize_source(source)
+        transpose = check_semitones(transpose)
         with self._lock:
             if any(item.source == norm for item in self._items):
                 raise ValueError(f"already queued: {source}")
@@ -114,6 +125,8 @@ class Setlist:
                 source=norm,
                 added_at=time.time(),
                 duration_s=self._probe_duration(norm),
+                transpose=transpose,
+                auto_fit=bool(auto_fit),
             )
             self._items.append(item)
             self._write_locked()
@@ -159,16 +172,39 @@ class Setlist:
                 return None
             return _copy_item(min(pending, key=lambda item: item.added_at))
 
+    def set_transpose(self, id: str, semitones: int,
+                      auto_fit: bool = False) -> Item:
+        """Record the wanted key shift; the only way `transpose` changes.
+
+        Unknown ids raise `KeyError`, shifts outside `transpose.CLI_RANGE`
+        a Thai `ValueError`.
+        """
+        semitones = check_semitones(semitones)
+        with self._lock:
+            for index, item in enumerate(self._items):
+                if item.id == id:
+                    updated = replace(item, transpose=semitones,
+                                      auto_fit=bool(auto_fit))
+                    self._items[index] = updated
+                    self._write_locked()
+                    return _copy_item(updated)
+            raise KeyError(f"unknown queue id: {id}")
+
     def set_status(self, id: str, status: str,
                    instrumental: str | None = None,
                    error: str | None = None,
                    stems: dict[str, str] | None = None,
-                   bpm: float | None = None) -> Item:
+                   bpm: float | None = None,
+                   key: str | None = None,
+                   mode: str | None = None,
+                   song_low: float | None = None,
+                   song_high: float | None = None) -> Item:
         """Move an item to `status`; unknown ids raise `KeyError`.
 
         Fields not passed reset to `None` (so a 4-stem `ready` mark clears
         any legacy `instrumental` and vice versa); `instrumental` keeps its
-        2-stem meaning for already-rendered items.
+        2-stem meaning for already-rendered items. `transpose` and `auto_fit`
+        are the user's wishes and are never touched here.
         """
         if status not in STATUSES:
             raise ValueError(f"bad status {status!r} "
@@ -180,7 +216,8 @@ class Setlist:
                         item, status=status,
                         instrumental=instrumental, error=error,
                         stems=(dict(stems) if stems is not None else None),
-                        bpm=bpm)
+                        bpm=bpm, key=key, mode=mode,
+                        song_low=song_low, song_high=song_high)
                     self._items[index] = updated
                     self._write_locked()
                     return _copy_item(updated)
@@ -258,8 +295,12 @@ class Setlist:
                     continue
                 if not all(key in entry for key in ("id", "title", "source")):
                     continue
-                items.append(Item(**{k: v for k, v in entry.items()
-                                     if k in known}))
+                item = Item(**{k: v for k, v in entry.items() if k in known})
+                shift = item.transpose
+                if not (type(shift) is int
+                        and CLI_RANGE[0] <= shift <= CLI_RANGE[1]):
+                    item.transpose = 0  # hand-edited file: ignore the value
+                items.append(item)
             self._items = items
 
 

@@ -64,7 +64,7 @@ const simple = q.get("simple") === "1";
 if (simple) { els.bpm.hidden = true; els.chord.hidden = true; }
 const REDUCED = window.matchMedia
   && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-let keyUpdatedAt = null, lastKey = "";
+let keyUpdatedAt = null, keyNote = null, lastKey = "";
 function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
 function paintKey(k) {
   const name = (k && k.key) ? k.key + " " + (k.mode || "") : "—";
@@ -80,9 +80,13 @@ function paintKey(k) {
     setText(els.key, name);
   }
   setText(els.camelot, (k && k.camelot) || "—");
+  // A queued song's key is fixed: say how it was shifted instead of an age.
+  const shift = k && k.source === "item" ? Number(k.transpose) || 0 : 0;
+  keyNote = !(k && k.key && k.source === "item") ? null
+    : shift ? "เลื่อนคีย์ " + (shift > 0 ? "+" + shift : "−" + (-shift)) : "คีย์ของเพลง";
   keyUpdatedAt = (k && typeof k.updated_at === "number")
     ? k.updated_at * 1000 : null;
-  if (keyUpdatedAt === null) setText(els.age, "อัปเดตล่าสุด —");
+  tickAge();
 }
 function paintTempo(t) {
   setText(els.bpm, (t && typeof t.bpm === "number")
@@ -96,6 +100,7 @@ function paintChord(c) {
   }
 }
 function tickAge() {
+  if (keyNote) { setText(els.age, keyNote); return; }
   if (!keyUpdatedAt) { setText(els.age, "อัปเดตล่าสุด —"); return; }
   const s = Math.max(0, Math.round((Date.now() - keyUpdatedAt) / 1000));
   setText(els.age, "อัปเดตล่าสุด " + (s < 5 ? "เมื่อสักครู่"

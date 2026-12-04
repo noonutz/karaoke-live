@@ -1,145 +1,208 @@
-<p align="center">
-  <img src="docs/control-panel.png" alt="karaoke-live control panel: devices, vocal cut, key" width="900">
-</p>
-
 <h1 align="center">karaoke-live</h1>
 
 <p align="center">
-  <b>Drop the singer, keep the band — on anything your computer plays.</b><br>
-  <sub>Live vocal removal, song key, tempo, chords, and a setlist that renders itself.</sub>
+  <b>Take the lead vocal out of whatever your computer plays, see the song's key, and move it to fit your voice.</b>
 </p>
 
 <p align="center">
   <a href="https://github.com/noonutz/karaoke-live/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/noonutz/karaoke-live/actions/workflows/tests.yml/badge.svg"></a>
-  <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white">
-  <img alt="licence" src="https://img.shields.io/badge/licence-MIT-22C55E">
-  <img alt="platforms" src="https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-475569">
-  <img alt="dependencies" src="https://img.shields.io/badge/deps-numpy%20only-475569">
+  <img alt="Python 3.10 or newer" src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white">
+  <img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-22C55E">
+  <img alt="tested in CI on Linux and macOS" src="https://img.shields.io/badge/CI-Linux%20%C2%B7%20macOS-475569">
+  <img alt="the core needs only numpy and ffmpeg" src="https://img.shields.io/badge/core-numpy%20%2B%20ffmpeg-475569">
 </p>
 
----
+<p align="center"><b>English</b> · <a href="README.th.md">ไทย</a></p>
 
-Most vocal removers are built for the opposite job: they isolate *speech* and throw the music
-away. karaoke-live keeps the music and throws the singer away — then tells you what key the
-song is in, so you know whether you can actually sing it.
+<p align="center">
+  <img src="docs/control-panel.png" alt="The control panel on its demo signal: audio devices, vocal cut, level meters and the detected key" width="900">
+</p>
+
+## What it does
+
+- **Live vocal removal** from any app, such as a browser or Spotify: no added latency with the `center` and `channel` engines, about 2.5 s with the ML engine, `demucs`.
+- **Key, Camelot code, BPM and chord** from live sound, in the control panel and on a transparent overlay for OBS.
+- **A setlist** that splits queued songs into four stems in the background; while you sing, cut the drums, loop four bars or set the vocal level.
+- **Key change to fit your range:** −12 to +12 semitones from the command line, −6 to +6 in the panel, even while the song plays.
+- **`karaokelive doctor`** checks an installation step by step and writes a report.
+- **Runs on your computer:** no cloud service, no audio uploaded. The panel listens on `127.0.0.1` unless you change `--host`; `demucs` downloads its model weights on first use.
+
+## Quick start
+
+### Requirements
+
+| | macOS | Linux (Debian/Ubuntu) | Windows (never tested) |
+|:--|:--|:--|:--|
+| Python 3.10+ and ffmpeg | `brew install ffmpeg` | `sudo apt install ffmpeg` | ffmpeg on your `PATH` |
+| PortAudio, for live audio | `brew install portaudio` | `sudo apt install libportaudio2` | comes with `sounddevice` |
+| Virtual cable, for live audio | `brew install blackhole-2ch` | [PipeWire / PulseAudio](docs/GUIDE.md#routing-the-part-everyone-gets-wrong) | [VB-CABLE](https://vb-audio.com/Cable/) |
+
+A virtual cable is a driver that hands the sound of one program to another.
+
+### Install
 
 ```bash
+git clone --branch v0.1.0 https://github.com/noonutz/karaoke-live
+cd karaoke-live
+python3 -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -e ".[live]"         # live audio
+```
+
+For the setlist and the `demucs` engine, also run `pip install -e ".[ml]"`: a large download
+(PyTorch and Demucs).
+
+Without a clone: `pip install "karaoke-live[live] @ git+https://github.com/noonutz/karaoke-live@v0.1.0"`.
+Leave out `--branch v0.1.0` to follow `master`.
+
+### First run
+
+```bash
+karaokelive ui --demo    # 1. try the panel on a simulated signal, no audio device needed
+karaokelive doctor       # 2. check this installation and write a report
+karaokelive ui           # 3. the real panel, at http://127.0.0.1:8765
+```
+
+Ctrl-C stops the panel. Inside it, the red **เงียบ** (silence) button, or `Esc` while the queue is
+closed, stops all sound at once. The panel's labels are in Thai.
+
+## Recipes
+
+### Sing along with any app
+
+```bash
+karaokelive devices
 karaokelive live --capture "BlackHole 2ch" --output "Speakers" --vocal-level 85
 ```
 
-One process between your system audio and your speakers. One knob.
+Send your system sound to the virtual cable and use the device names that `devices` prints.
+85 is the default and, for `center`, the ceiling that keeps the music audible on a mono speaker.
 
-## Three engines, one interface
+### Make a karaoke file from a song
 
-| engine | what it does | latency | needs |
+```bash
+karaokelive file song.mp3 karaoke.wav
+karaokelive file song.mp3 karaoke-ml.wav --engine demucs
+```
+
+The first needs no model. The second separates the vocal with ML and needs the `ml` extra.
+
+### Prepare a setlist before the stream
+
+```bash
+karaokelive queue add song1.mp3 song2.mp3
+karaokelive queue run       # separate everything that is waiting
+karaokelive ui              # open คิวเพลง (queue) and press เล่น (play)
+```
+
+Needs the `ml` extra. Ready songs play without any separation delay, with **ตัดกลอง** (drum cut),
+**วน 4 ห้อง** (loop four bars) and **เสียงร้อง** (vocal level: 0 karaoke, 50 harmony, 100 original).
+
+<p align="center">
+  <img src="docs/queue-drawer.png" alt="The queue drawer with three ready songs, one shifted from A minor to G minor and playing; sample data" width="900">
+</p>
+
+### Sing in your key
+
+```bash
+karaokelive range --set "A2:C5"                      # once: your comfortable range
+karaokelive key song.mp3                             # does it fit, and how far to move it
+karaokelive file song.mp3 lower.wav --transpose -2   # cut the vocal and shift: -12..+12 or auto
+karaokelive queue add song.mp3 --transpose auto      # shift to your range after separation
+```
+
+In the queue, a ready four-stem song has **−** / **+** (−6 to +6) and **ตามช่วงเสียง** (fit my range).
+They work while the song plays: the new key is rendered in the background (about half a minute for
+a four-minute song on a 2-core test machine) and playback carries on from the same spot.
+
+### Show key and BPM on your stream
+
+```bash
+karaokelive ui     # press เริ่ม (start)
+```
+
+In OBS, add a Browser Source at `http://127.0.0.1:8765/overlay`, size 1000×200. Append
+`?scale=1.6` to enlarge it, or `?simple=1` to hide BPM and chord.
+
+<p align="center">
+  <img src="docs/overlay.png" alt="The overlay twice: on live sound with key, BPM and chord; on a queued song shifted by −2 with its new key" width="780">
+</p>
+
+Top: live sound. Bottom: a queued song moved down two semitones. BPM and chord are measured on
+live sound only.
+
+## How it works
+
+| engine | what it does | added latency | needs |
 |:--|:--|:--|:--|
-| **center** *(default)* | Phase-cancels the centre image with a 4th-order crossover and a level-compensated blend. Bass survives, backing survives. | **0 ms** | numpy + ffmpeg |
-| **channel** | Takes one channel. For multiplex sources where the guide vocal is hard on one side. | **0 ms** | numpy + ffmpeg |
-| **demucs** | Real ML separation, chunked with overlap-add so it runs while you sing. | ~2.5 s | + torch, demucs |
+| **center** *(default)* | Cancels what sits in the middle of the stereo image, keeps the bass through a 4th-order crossover and makes up the level. | **0 ms** | core |
+| **channel** | Keeps one channel (`--side`), for multiplex sources with the guide vocal on the other. | **0 ms** | core |
+| **demucs** | ML separation in overlapping chunks; it removes the separated vocal, so stereo and drums stay. | ~2.5 s | `ml` extra |
 
-`center` is the one that always works: no model, no GPU, no added latency — the same trick
-karaoke amplifiers have used since the 90s, with a crossover steep enough that the vocal does
-not leak back in. `demucs` sounds better (keeps stereo, keeps the drums, no anti-phase ghost)
-and pays for it with one chunk of latency, because a non-causal model cannot output anything
-until it has heard the samples after it.
-
-## It also knows the song
-
-<p align="center">
-  <img src="docs/overlay.png" alt="OBS overlay showing key, tempo and chord" width="780">
-</p>
-
-Add `http://127.0.0.1:8765/overlay` as an OBS Browser Source and the stream shows the key, the
-Camelot code, the BPM and the current chord on a translucent pill that stays readable over a
-bright camera image. `?scale=1.6` enlarges it, `?simple=1` keeps only the key.
-
-`karaokelive key song.mp3` does the same offline. Once you have recorded your comfortable
-range, it also tells you whether the song fits:
-
-```
-เพลงนี้อยู่ key: A minor   (Camelot 8A)
-ความมั่นใจ: 75%
-ช่วงเสียงเพลง: A3-E4 (กว้าง 7.0 semitone) — ร้องได้สบาย
-```
-
-## A setlist that renders itself
-
-Live ML separation is expensive, so give it time instead of CPU: queue the songs before the
-stream, let the worker separate them in the background while you sing the current one, then
-play the ready stems with zero separation latency.
-
-<p align="center">
-  <img src="docs/queue-drawer.png" alt="Queue drawer with status chips and per-row play" width="900">
-</p>
-
-A song rendered to four stems also gets three controls that are useful while *singing*, rather
-than a DJ deck you have to babysit:
-
-- **ตัดกลอง** — drop the drums for the build, bring them back on the chorus.
-- **วน 4 ห้อง** — loop four bars, snapped to the bar grid from the tempo measured at render time.
-- **เสียงร้อง** — 0 is karaoke, 50 is a backing vocal to sing harmony with, 100 is the original.
-
-`Esc`, or the red **เงียบ** button, is the panic key: one press stops everything, and the panel
-can start again immediately.
-
-## How the audio flows
+`demucs` is a whole chunk behind because the model cannot put anything out before it has heard
+what comes after.
 
 ```mermaid
 flowchart LR
-    A(["browser · spotify · anything"]) --> B["virtual cable<br/>BlackHole / VB-CABLE"]
+    A(["browser · Spotify · any app"]) --> B["virtual cable"]
     B --> C{"engine"}
-    C -->|"center · channel"| D["processed mix<br/>0 ms"]
-    C -->|"demucs"| E["four stems<br/>chunked"]
+    C -->|"center · channel"| D["vocal cut<br/>no added latency"]
+    C -->|"demucs"| E["ML separation<br/>~2.5 s"]
     D --> F["limiter<br/>−1 dBFS"]
     E --> F
-    F --> G(["interface → OBS"])
+    Q(["queued songs<br/>separated in advance"]) --> F
+    F --> G(["your interface → OBS"])
     H(["your mic"]) --> G
 ```
 
-The limiter is there because centre-cancel can boost panned content by up to +6 dB and stems
-sum — without it a hot track clips in OBS. It is stereo-linked and lookahead-free, so it costs
-no latency, and the panel shows `GR −3.2 dB` while it is working.
+The limiter is there because centre cancel can boost side-panned sound by up to +6 dB and stems
+add up; without it a loud track clips in OBS. It treats both channels alike and does not look
+ahead, so it adds no latency. While it works, the panel shows how much it takes off (`GR −3.2 dB`).
 
-## Verified, not asserted
+## Measured results
+
+Measured on a Linux machine without audio hardware; method in the
+[verification log](docs/GUIDE.md#verification-log).
 
 | what | result |
 |:--|:--|
 | Centre removal on a real file | centred tone **−33.8 dB**, panned content moves < 0.1 dB |
 | Key detection | **24/24** on synthesised progressions in all twelve major and minor keys |
 | Tempo | 85–174 BPM within **1.5 BPM**; white noise scores 0.05 confidence |
-| Vocal range | **6/6** melodies exact, 0 misses |
-| Stem loop drift | 333-frame blocksize → **0.00 ms** off after 96,237 frames |
-| Limiter | +12 dB over full scale comes out at **exactly 1.0**; ten 512-frame blocks are bit-identical to one 5120-frame block |
-| Test suite | **104 tests**, no network, no audio device, numpy only |
+| Vocal range | **6/6** melodies exact |
+| Stem loop drift | blocks of 333 frames: **0.00 ms** off after 96,237 frames |
+| Limiter | +12 dB over full scale comes out at **exactly 1.0**; ten 512-frame blocks are bit-identical to one of 5120 |
+| Key change, pitch | tones 41–880 Hz within **0.3 cents** of the target (synthetic) |
+| Key change, timing | 120 short hits: energy centre moves at most **2.7 ms** at −2 and **14.5 ms** at −12 (synthetic) |
+| Test suite | **229 tests**, no internet and no audio device; numpy and ffmpeg only |
 
-What is **not** verified yet, because this was built on a headless Linux box: real audio
-devices, the demucs weights, and the microphone. [`docs/MAC-TEST.md`](docs/MAC-TEST.md) is the
-checklist for the machine that will prove those.
+**Not verified yet:** real audio devices, the demucs weights, the microphone, the overlay inside
+OBS, and how the key change sounds on real recordings. `karaokelive doctor` and the
+[Mac test guide](docs/MAC-TEST.md) are for the machine that will prove those.
 
-## Install
+## Limits
 
-```bash
-git clone https://github.com/noonutz/karaoke-live && cd karaoke-live
-python3 -m venv .venv && .venv/bin/pip install -e '.[live]'
-brew install ffmpeg portaudio blackhole-2ch          # macOS
-```
+- Live sound cannot change key in real time; only files and queued songs can be shifted.
+- Shifts near an octave (±12) are lower quality.
+- The quality figures come from synthetic signals; nobody has judged them by ear on real songs.
+- `center` also thins other sounds in the middle, such as drums (bass below 140 Hz is added back).
+  Removing 100% nearly cancels the music on a mono speaker, hence the 85% ceiling.
+- Windows has never been run. CI covers Linux and macOS, without real audio devices.
 
-```bash
-karaokelive devices        # what it can hear and speak
-karaokelive ui             # control panel at http://127.0.0.1:8765
-karaokelive ui --demo      # the same UI on a simulated signal, no device needed
-```
+## More documentation
 
-Windows uses [VB-CABLE](https://vb-audio.com/Cable/) instead of BlackHole. Routing details,
-the mono-collapse trap and the rest of the sharp edges live in
-[the full guide](docs/GUIDE.md) — they matter more than the code does.
+- [Routing on macOS, Windows, Linux and OBS](docs/GUIDE.md#routing-the-part-everyone-gets-wrong)
+- [Things worth knowing before you trust it](docs/GUIDE.md#things-worth-knowing-before-you-trust-it)
+- [Changing the key: methods and measured timing](docs/GUIDE.md#changing-the-key)
+- [Setlist and playback](docs/GUIDE.md#setlist-and-playback) · [Engines](docs/GUIDE.md#engines-in-detail) · [Key detection](docs/GUIDE.md#key-detection-in-detail) · [Vocal range](docs/GUIDE.md#vocal-range-fit)
+- [Testing on a Mac](docs/MAC-TEST.md) · [Changelog](CHANGELOG.md)
 
-## Licence
+## Licence and credits
 
 MIT. Standing on [Demucs](https://github.com/facebookresearch/demucs) for the ML engine,
 [Poise Voice Isolator](https://github.com/chabandou/poise-voice-isolator) for the shape of the
 problem, and [BlackHole](https://github.com/ExistentialAudio/BlackHole) /
 [VB-CABLE](https://vb-audio.com/Cable/) for the routing. Demucs' code is MIT but its pretrained
-weights are not — this repo never ships weights, `demucs` downloads them.
+weights are not: this repo never ships weights, `demucs` downloads them.
 
-<p align="center"><sub>English · <a href="README.th.md">ไทย</a></sub></p>
+<p align="center"><sub><b>English</b> · <a href="README.th.md">ไทย</a></sub></p>

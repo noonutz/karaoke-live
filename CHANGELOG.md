@@ -1,0 +1,42 @@
+# Changelog
+
+The notable changes to karaoke-live. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-04
+
+The first tagged release.
+
+### Added
+
+- Three engines behind one interface: `center` (phase cancel with a 4th-order crossover, no added latency), `channel` (multiplex sources) and `demucs` (chunked ML separation).
+- Command line: `devices`, `file`, `live`, `key`, `range`, `prerender`, `queue`, `ui` and `doctor`.
+- Song key with confidence and Camelot code, tempo and chord detection.
+- Local control panel, and a transparent OBS overlay at `/overlay`.
+- Setlist that separates queued songs into four stems in the background, with a queue drawer, drum cut, four-bar loop, vocal-stem level and a panic key.
+- Vocal range profile and a per-song verdict with the smallest transposition that makes the song fit.
+- Output limiter at −1 dBFS with a gain-reduction read-out.
+- **Key change** for files and queued songs: `file --transpose N|auto`, `queue add --transpose N|auto` (−12 to +12), and − / + plus "fit my range" in the queue drawer (−6 to +6), also while the song is playing. `key` prints the target key and the command to run.
+- Pitch-shifting methods: `hybrid` (default), `resample`, and `rubberband` when ffmpeg is built with it.
+- **`karaokelive doctor`** (`--auto`, `--with-ml`, `--out DIR`): checks an installation step by step, asks where ears or cables are needed, and writes a report folder. It installs nothing and sends nothing.
+- CI on Ubuntu and macOS (Python 3.11 and 3.13). A push to `master` that passes the tests publishes a release for a version that has none yet.
+
+### Fixed
+
+- A four-stem queue item never got a song range, so the panel gave no key advice while playing from the queue.
+- `devices` and `live` printed a traceback when audio support was missing.
+- The panel header overflowed a phone screen.
+- Ctrl-C ends a command with a short message instead of a traceback; `kill` and closing the terminal stop it the same way.
+- A separation interrupted with Ctrl-C could be marked as failed instead of being redone on the next run.
+- The panel could not be opened until a lookup of the computer's name had finished, about 35 seconds on macOS build servers.
+- In demo mode the playback position fell behind the clock on a busy computer.
+
+### Known limitations
+
+- Not yet verified on hardware: real audio devices on macOS or Windows, the demucs weights, the microphone, and the overlay inside OBS. Run `karaokelive doctor` and see [docs/MAC-TEST.md](https://github.com/noonutz/karaoke-live/blob/v0.1.0/docs/MAC-TEST.md).
+- Key change was measured on synthetic signals only; nobody has judged it by ear on real recordings.
+- Shifts near an octave (±12) are lower quality: a short hit can move by up to about 15 ms (centre of energy) and sound processed. Figures are in [docs/GUIDE.md](https://github.com/noonutz/karaoke-live/blob/v0.1.0/docs/GUIDE.md#changing-the-key).
+- The live engines cannot change key in real time; only files and queued songs can be shifted.
+
+[0.1.0]: https://github.com/noonutz/karaoke-live/releases/tag/v0.1.0

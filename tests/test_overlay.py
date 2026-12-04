@@ -5,10 +5,12 @@ Run: .venv/bin/python -m unittest discover -s tests -t . -v
 from __future__ import annotations
 
 import json
+import tempfile
 import time
 import unittest
 import urllib.request
 
+from karaokelive.setlist import Setlist
 from karaokelive.ui import ControlPanel
 
 
@@ -29,7 +31,12 @@ def _post(base: str, path: str, body: dict):
 class OverlayTests(unittest.TestCase):
     def setUp(self):
         # Ephemeral port; demo mode needs no audio device.
-        self.panel = ControlPanel(port=0, demo=True).start_in_background()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.panel = ControlPanel(
+            port=0, demo=True,
+            setlist=Setlist(path=f"{self._tmp.name}/setlist.json")
+        ).start_in_background()
         self.base = f"http://127.0.0.1:{self.panel.bound_port}"
 
     def tearDown(self):

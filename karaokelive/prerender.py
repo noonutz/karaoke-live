@@ -6,14 +6,24 @@ crash in the model cannot take the queue down with it.
 """
 from __future__ import annotations
 
+import logging
 import subprocess
 import sys
 import threading
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from . import audio_io
 from . import tempo
+from . import transpose
+from .keydetect import detect_key
+from .range import Profile, estimate_range, fit_song
 from .setlist import Setlist
+
+log = logging.getLogger(__name__)
+#: See `PrerenderWorker._interrupted`.
+_STOP_GRACE_S = 0.5
 
 _ERROR_TAIL_LINES = 20
 _ERROR_MAX_CHARS = 300
@@ -98,24 +108,73 @@ def detect_bpm(source: str) -> float | None:
         return None
 
 
+@dataclass(frozen=True)
+class SongInfo:
+    """What the worker learns about a song; `None` where it could not tell."""
+
+    bpm: float | None = None
+    key: str | None = None  # tonic, e.g. "A"
+    mode: str | None = None  # "major" or "minor"
+    song_low: float | None = None  # MIDI, from the vocals stem
+    song_high: float | None = None
+
+
+def analyze(source: str, stems: Mapping[str, str] | None) -> SongInfo:
+    """Tempo and key of `source`, sung range of the vocals stem. Never raises."""
+    key = mode = low = high = None
+    try:
+        rate = audio_io.probe(source).sample_rate or 48000
+        found = detect_key(audio_io.load(source, rate), rate)
+        key, mode = found.key, found.mode
+    except Exception:
+        pass
+    try:
+        vocals = audio_io.load(stems["vocals"], 48000)
+        sung = estimate_range(vocals, 48000)
+        low, high = round(sung.low_midi, 2), round(sung.high_midi, 2)
+    except Exception:  # no stems, unreadable, or hardly any singing
+        pass
+    return SongInfo(bpm=detect_bpm(source), key=key, mode=mode,
+                    song_low=low, song_high=high)
+
+
+def auto_shift(song_low: float, song_high: float, profile: Profile) -> int:
+    """The shift `fit_song` advises, limited to what the panel offers."""
+    low, high = transpose.PANEL_RANGE
+    return max(low, min(high, int(fit_song(song_low, song_high, profile).shift)))
+
+
 class PrerenderWorker(threading.Thread):
     """Drain a `Setlist` in the background, one item at a time, newest last.
 
     `separator` is `(source, out_dir) -> stems dict or instrumental path`
     and defaults to `separate_file`; pass a stub in tests. A dict result is
-    stored as 4-stem `stems` (plus a probed `bpm`, never failing the render);
-    a plain string result is stored as the legacy 2-stem `instrumental`
-    path. Failed items stay failed (no retries) until the user re-adds them.
+    stored as 4-stem `stems` (plus what `analyze` finds, never failing the
+    render); a plain string result is stored as the legacy 2-stem
+    `instrumental` path. Failed items stay failed (no retries) until the user
+    re-adds them.
+
+    A 4-stem item that wants a key shift gets it right after it turns ready:
+    `on_shift(item_id)` is called when given (the panel runs it as one of its
+    jobs), otherwise the stems are shifted here. A failed shift is only
+    logged -- the item stays ready and plays in its own key.
     """
 
     def __init__(self, setlist: Setlist, out_dir: str | Path,
-                 separator=None, poll_s: float = 2.0):
+                 separator=None, poll_s: float = 2.0, on_shift=None):
         super().__init__(name="prerender", daemon=True)
         self.setlist = setlist
         self.out_dir = str(out_dir)
         self.separator = separator or separate_file
         self.poll_s = poll_s
+        self.on_shift = on_shift
         self._stop_event = threading.Event()
+        self._working = threading.Event()
+
+    @property
+    def busy(self) -> bool:
+        """True while an item is being separated, analysed or shifted."""
+        return self._working.is_set()
 
     def run(self) -> None:
         # Items stuck in "rendering" (e.g. from an interrupted run) go back
@@ -128,21 +187,61 @@ class PrerenderWorker(threading.Thread):
             if item is None:
                 self._stop_event.wait(self.poll_s)
                 continue
+            self._working.set()
             try:
-                self.setlist.set_status(item.id, "rendering")
-            except KeyError:
-                continue  # removed while we were looking
-            try:
-                result = self.separator(item.source, self.out_dir)
-            except Exception as exc:  # every failure becomes a failed item
-                message = str(exc) or type(exc).__name__
-                self._mark(item.id, "failed", error=message[:_ERROR_MAX_CHARS])
-                continue
-            if isinstance(result, dict):
-                self._mark(item.id, "ready",
-                           stems=result, bpm=detect_bpm(item.source))
-            else:  # legacy 2-stem separator returning a plain path
-                self._mark(item.id, "ready", instrumental=str(result))
+                self._render(item)
+            finally:
+                self._working.clear()
+
+    def _render(self, item) -> None:
+        try:
+            self.setlist.set_status(item.id, "rendering")
+        except KeyError:
+            return  # removed while we were looking
+        try:
+            result = self.separator(item.source, self.out_dir)
+        except Exception as exc:  # every failure becomes a failed item
+            if self._interrupted():
+                return  # stays "rendering": the next run does it again
+            message = str(exc) or type(exc).__name__
+            self._mark(item.id, "failed", error=message[:_ERROR_MAX_CHARS])
+            return
+        if not isinstance(result, dict):  # legacy 2-stem separator
+            self._mark(item.id, "ready", instrumental=str(result))
+            return
+        # Shifted files from an earlier render belong to the old stems.
+        transpose.prune_shifts(result, keep=set())
+        info = analyze(item.source, result)
+        self._mark(item.id, "ready", stems=result, **asdict(info))
+        try:
+            self._apply_shift(item.id)
+        except transpose.ShiftCancelled:
+            pass  # stopping; the wish is kept
+        except Exception as exc:  # the song stays ready in its own key
+            if not self._interrupted():
+                log.warning("เลื่อนคีย์ %s ไม่สำเร็จ: %s", item.title, exc)
+
+    def _apply_shift(self, item_id: str) -> None:
+        item = self.setlist.get(item_id)
+        if item is None or item.status != "ready" or not item.stems:
+            return
+        if item.auto_fit:
+            profile = Profile.load()
+            if profile is None or item.song_low is None:
+                log.warning("ตั้งคีย์อัตโนมัติให้ %s ไม่ได้: %s", item.title,
+                            "ยังไม่ได้ตั้งช่วงเสียง (karaokelive range)"
+                            if profile is None else "ไม่รู้ช่วงเสียงของเพลง")
+            else:
+                item = self.setlist.set_transpose(
+                    item_id, auto_shift(item.song_low, item.song_high, profile),
+                    auto_fit=True)
+        if item.transpose == 0:
+            return
+        if self.on_shift is not None:
+            self.on_shift(item_id)
+        else:
+            transpose.shift_stems(item.stems, item.transpose,
+                                  cancel=self._stop_event)
 
     def _mark(self, id: str, status: str, **kwargs) -> None:
         try:
@@ -150,10 +249,23 @@ class PrerenderWorker(threading.Thread):
         except KeyError:
             pass  # removed mid-render; nothing left to mark
 
+    def _interrupted(self) -> bool:
+        """Whether a step failed because we are being stopped.
+
+        Ctrl-C in a terminal reaches the child processes too, and one of them can
+        die a moment before anyone calls `stop`.
+        """
+        return self._stop_event.wait(_STOP_GRACE_S)
+
+    def request_stop(self) -> None:
+        """Signal the loop to exit, without waiting."""
+        self._stop_event.set()
+
     def stop(self, timeout: float | None = 5.0) -> None:
         """Signal the loop to exit and wait for the thread to finish."""
-        self._stop_event.set()
+        self.request_stop()
         self.join(timeout=timeout)
 
 
-__all__ = ["STEMS", "PrerenderWorker", "detect_bpm", "separate_file"]
+__all__ = ["STEMS", "PrerenderWorker", "SongInfo", "analyze", "auto_shift",
+           "detect_bpm", "separate_file"]
