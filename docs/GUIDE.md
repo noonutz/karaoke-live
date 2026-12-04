@@ -6,6 +6,7 @@ Everything that is true but too long for the front page.
 - [Things worth knowing before you trust it](#things-worth-knowing-before-you-trust-it)
 - [Key detection, in detail](#key-detection-in-detail)
 - [Vocal range fit](#vocal-range-fit)
+- [Changing the key](#changing-the-key)
 - [Setlist and playback](#setlist-and-playback)
 - [Engines, in detail](#engines-in-detail)
 - [Verification log](#verification-log)
@@ -88,6 +89,61 @@ After that, `karaokelive key` and the panel's key card report the song's measure
 whether it fits, plus the smallest transposition that would make it fit. The shift is computed
 on the song's range, not guessed from the key.
 
+## Changing the key
+
+```bash
+karaokelive key song.mp3                              # fit verdict, target key, the command to run
+karaokelive file song.mp3 lower.wav --transpose -2    # cut the vocal, then shift
+karaokelive file song.mp3 lower.wav --transpose -2 --vocal-level 0   # shift only
+karaokelive queue add song.mp3 --transpose auto       # shift to your range after separation
+```
+
+- `--transpose` takes −12 to +12 semitones, or `auto`, which needs a saved vocal range.
+- In the panel a ready four-stem song has − / + (−6 to +6) and a fit button. If the song is
+  playing, it keeps the old key until the new files are ready, then switches at the same
+  position. If rendering fails, the original still plays and there is a retry button.
+- Shifted stems are written next to the originals in `transpose_-2/` and the like, always
+  rendered from the originals (never a shift of a shift). Folders that are no longer wanted are
+  removed.
+- All four stems move, drums included: a pitched kick or 808 left behind would clash.
+- The **live engines cannot change key in real time**.
+
+### Methods (`file --method`)
+
+| method | how it works | notes |
+|:--|:--|:--|
+| `hybrid` *(default, also used by the queue)* | splits at 302 Hz; a phase vocoder stretches the low band, an overlap-add stretcher that holds on to attacks does the rest (both numpy); ffmpeg resamples | accurate bass, sharp drums |
+| `resample` | ffmpeg `asetrate` + `atempo` | weak in the bass: for ±1 to ±4, up to 187 cents off at 41 Hz and 100 at 55 Hz (the note may not move at all), 9 cents at 82 Hz; on continuous music short hits can land up to about 28 ms late when lowering the key |
+| `rubberband` | ffmpeg's `rubberband` filter | only if your ffmpeg has it (Homebrew's `ffmpeg` does not, `ffmpeg-full` does); on tones of 41–147 Hz up to 187 cents off, at 440 Hz up to 24 cents |
+
+### What to expect from `hybrid`
+
+Measured on **synthetic signals** with ffmpeg 8.0.1 on Linux. Nobody has judged it by ear on
+real recordings yet; `karaokelive doctor` has a step that writes `hybrid` and `resample`
+versions of a song of yours to compare.
+
+- Pitch: single tones from 41 to 880 Hz, and a 55 Hz note with five harmonics, land within
+  0.3 cents at all of −12, −6, −4, −2, −1, +1, +2, +3, +4, +6 and +12.
+- Timing: 30 ms hits (noise, 70, 180, 1000 and 3000 Hz) at 120 random positions moved by:
+
+| shift | energy centre, 95th percentile / worst | onset, 95th percentile / worst |
+|:--|:--|:--|
+| −12 | 13.7 / 14.5 ms | 21.5 / 22.6 ms |
+| −6 | 7.5 / 9.0 ms | 7.5 / 8.5 ms |
+| −2 | 2.2 / 2.7 ms | 1.6 / 2.1 ms |
+| +3 | 2.9 / 3.5 ms | 3.0 / 3.4 ms |
+| +6 | 5.3 / 6.4 ms | 4.5 / 5.1 ms |
+| +12 | 8.6 / 9.8 ms | 5.6 / 6.2 ms |
+
+  Much of the energy-centre figure is the hit itself getting longer (lower key) or shorter
+  (higher key). The late onsets at −12 come from the low hits.
+- **±12 is lower quality** — treat an octave as a special effect. At −2 and +3 every one of
+  those hits stayed within 3.5 ms.
+- A steady tone sitting exactly on the 302 Hz split (between D4 and D♯4, not a note in standard
+  tuning) can fade for a moment. D4 and D♯4 themselves lose at most 1.1 dB.
+- Cost on a 2-core Linux machine: a four-minute, four-stem song shifted by −2 took 31 s and
+  peaked at about 430 MB of memory.
+
 ## Setlist and playback
 
 Live ML separation costs a chunk of latency because the model needs the future. A setlist
@@ -132,7 +188,10 @@ quality for latency.
 | Stem loop | 333-frame blocksize | 0.00 ms drift over 96,237 frames |
 | Limiter | +12 dB over full scale | exactly 1.0; 10×512 == 1×5120 bit-identical |
 | Chunked ML plumbing | stub separator, lag search | best lag == `latency_frames`, error 3e-8 |
+| Key change, pitch | tones 41.2–880 Hz, 11 shifts from −12 to +12 | within 0.3 cents |
+| Key change, timing | 120 hits at random positions | energy centre ≤ 2.7 ms at −2, ≤ 14.5 ms at −12 |
+| Key change, band split | split and recombined without shifting | −106 dB error |
 
 **Not verified yet**, because the project was built on a headless Linux box: real audio
-devices, the demucs weights, and the microphone. [MAC-TEST.md](MAC-TEST.md) is the checklist
-for the machine that will prove those.
+devices, the demucs weights, the microphone, and how the key change sounds on real recordings.
+`karaokelive doctor` and [MAC-TEST.md](MAC-TEST.md) are for the machine that will prove those.

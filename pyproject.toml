@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "karaoke-live"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Remove the lead vocal from any audio, live or offline"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -21,6 +21,9 @@ karaokelive = "karaokelive.cli:main"
 
 [tool.setuptools]
 packages = ["karaokelive", "karaokelive.engines"]
+
+[tool.setuptools.dynamic]
+version = { attr = "karaokelive.__version__" }
 
 [tool.setuptools.package-data]
 karaokelive = ["web/*.html"]

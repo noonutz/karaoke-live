@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import audio_io
+from . import __version__, audio_io
 from . import transpose
 from .engines import ENGINES, create_engine
 from .keydetect import NOTE_NAMES, detect_key, transpose_key
@@ -346,7 +346,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="karaokelive",
         description="Reduce lead vocals from any audio, live or offline.",
     )
-    parser.add_argument("--version", action="version", version="karaokelive 0.1.0")
+    parser.add_argument("--version", action="version",
+                        version=f"karaokelive {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("devices", help="list audio devices").set_defaults(func=cmd_devices)
