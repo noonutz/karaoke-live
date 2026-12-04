@@ -22,6 +22,8 @@ from .range import Profile, estimate_range, fit_song
 from .setlist import Setlist
 
 log = logging.getLogger(__name__)
+#: See `PrerenderWorker._interrupted`.
+_STOP_GRACE_S = 0.5
 
 _ERROR_TAIL_LINES = 20
 _ERROR_MAX_CHARS = 300
@@ -199,6 +201,8 @@ class PrerenderWorker(threading.Thread):
         try:
             result = self.separator(item.source, self.out_dir)
         except Exception as exc:  # every failure becomes a failed item
+            if self._interrupted():
+                return  # stays "rendering": the next run does it again
             message = str(exc) or type(exc).__name__
             self._mark(item.id, "failed", error=message[:_ERROR_MAX_CHARS])
             return
@@ -211,8 +215,11 @@ class PrerenderWorker(threading.Thread):
         self._mark(item.id, "ready", stems=result, **asdict(info))
         try:
             self._apply_shift(item.id)
+        except transpose.ShiftCancelled:
+            pass  # stopping; the wish is kept
         except Exception as exc:  # the song stays ready in its own key
-            log.warning("เลื่อนคีย์ %s ไม่สำเร็จ: %s", item.title, exc)
+            if not self._interrupted():
+                log.warning("เลื่อนคีย์ %s ไม่สำเร็จ: %s", item.title, exc)
 
     def _apply_shift(self, item_id: str) -> None:
         item = self.setlist.get(item_id)
@@ -233,7 +240,8 @@ class PrerenderWorker(threading.Thread):
         if self.on_shift is not None:
             self.on_shift(item_id)
         else:
-            transpose.shift_stems(item.stems, item.transpose)
+            transpose.shift_stems(item.stems, item.transpose,
+                                  cancel=self._stop_event)
 
     def _mark(self, id: str, status: str, **kwargs) -> None:
         try:
@@ -241,9 +249,21 @@ class PrerenderWorker(threading.Thread):
         except KeyError:
             pass  # removed mid-render; nothing left to mark
 
+    def _interrupted(self) -> bool:
+        """Whether a step failed because we are being stopped.
+
+        Ctrl-C in a terminal reaches the child processes too, and one of them can
+        die a moment before anyone calls `stop`.
+        """
+        return self._stop_event.wait(_STOP_GRACE_S)
+
+    def request_stop(self) -> None:
+        """Signal the loop to exit, without waiting."""
+        self._stop_event.set()
+
     def stop(self, timeout: float | None = 5.0) -> None:
         """Signal the loop to exit and wait for the thread to finish."""
-        self._stop_event.set()
+        self.request_stop()
         self.join(timeout=timeout)
 
 

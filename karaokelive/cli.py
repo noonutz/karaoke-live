@@ -2,11 +2,16 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import shlex
+import signal
 import subprocess
 import sys
+import threading
+import time
+from collections.abc import Iterator
 from dataclasses import asdict
 from pathlib import Path
 
@@ -20,6 +25,50 @@ from .range import Profile, estimate_range, fit_song, midi_to_name, name_to_midi
 from .realtime import LiveRouter, format_devices, list_devices
 
 DEFAULT_SR = 48000
+
+#: A stop request repeated this long after the first one ends the process at once.
+_FORCE_STOP_S = 5.0
+
+
+@contextlib.contextmanager
+def _stoppable() -> Iterator[None]:
+    """Ctrl-C, SIGTERM and a closed terminal all stop a command the same way.
+
+    The first one raises `KeyboardInterrupt`. Repeats are ignored, so they cannot
+    cut the cleanup short or end in a traceback; only one sent `_FORCE_STOP_S`
+    later forces the process out. A signal that is already ignored or handled
+    (``nohup``, a background job) is left alone.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    first: list[float] = []
+
+    def stop(_signum, _frame) -> None:
+        if not first:
+            first.append(time.monotonic())
+            raise KeyboardInterrupt
+        if time.monotonic() - first[0] >= _FORCE_STOP_S:
+            os._exit(130)
+
+    replaced = {}
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)  # Windows has no SIGHUP
+        if number is not None and signal.getsignal(number) in (
+                signal.SIG_DFL, signal.default_int_handler):
+            replaced[number] = signal.signal(number, stop)
+    try:
+        yield
+    finally:
+        if not first:  # once stopping, stay deaf until the process is gone
+            for number, handler in replaced.items():
+                signal.signal(number, handler)
+
+
+def _say(text: str, stream=None) -> None:
+    """Print a closing message; the terminal may already be gone."""
+    with contextlib.suppress(OSError):
+        print(text, file=stream or sys.stdout, flush=True)
 
 
 def _level(value: str) -> float:
@@ -485,14 +534,23 @@ def cmd_ui(args) -> int:
 
     panel = ControlPanel(port=args.port, host=args.host, demo=args.demo)
     print(f"เปิดแผงควบคุมที่ http://{args.host}:{args.port} "
-          f"กด Ctrl-C เพื่อหยุด")
+          f"กด Ctrl-C เพื่อหยุด", flush=True)
+    code = 0
     try:
         panel.serve_forever()
     except KeyboardInterrupt:
-        print("\nหยุดแผงควบคุมแล้ว")
+        pass
+    except OSError as exc:
+        _say(f"error: เปิดแผงควบคุมที่พอร์ต {args.port} ไม่ได้ — {exc}",
+             sys.stderr)
+        code = 1
     finally:
+        _say("\nกำลังหยุดแผงควบคุม ...")
+        if panel.rendering_shifts:
+            _say("ยกเลิกการเลื่อนคีย์ที่ยังไม่เสร็จ (จะทำต่อเมื่อเปิดแผงครั้งหน้า)")
         panel.shutdown()
-    return 0
+    _say("หยุดแผงควบคุมแล้ว")
+    return code
 
 
 QUEUE_STATUS_TH = {
@@ -631,11 +689,20 @@ def cmd_queue_run(args) -> int:
         # The interrupt lands on this thread only: stop the worker promptly
         # and leave the current item's status untouched (a "rendering" item
         # is picked up again on the next run, never marked failed by this).
+        _say("\nกำลังหยุด ...")
         worker.stop(timeout=5)
-        print("\nหยุดแล้ว")
+        if any(_shift_missing(item) for item in sl.items()):
+            _say("เพลงที่ยังเลื่อนคีย์ไม่เสร็จจะทำต่อเมื่อเปิด karaokelive ui")
+        _say("หยุดแล้ว")
     finally:
         worker.stop(timeout=5)
     return 0
+
+
+def _shift_missing(item) -> bool:
+    """A separated song whose wanted key has not been rendered."""
+    return bool(item.status == "ready" and item.stems and item.transpose
+                and not transpose.shifted_stem_paths(item.stems, item.transpose))
 
 
 def _report_shifts(setlist, ids: list[str]) -> None:
@@ -657,7 +724,12 @@ def _report_shifts(setlist, ids: list[str]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    return args.func(args)
+    with _stoppable():
+        try:
+            return args.func(args)
+        except KeyboardInterrupt:
+            _say("\nยกเลิกแล้ว", sys.stderr)
+            return 130
 
 
 if __name__ == "__main__":

@@ -27,6 +27,8 @@ The first tagged release.
 - A four-stem queue item never got a song range, so the panel gave no key advice while playing from the queue.
 - `devices` and `live` printed a traceback when audio support was missing.
 - The panel header overflowed a phone screen.
+- Ctrl-C ends a command with a short message instead of a traceback; `kill` and closing the terminal stop it the same way.
+- A separation interrupted with Ctrl-C could be marked as failed instead of being redone on the next run.
 
 ### Known limitations
 

@@ -106,6 +106,9 @@ karaokelive queue add song.mp3 --transpose auto       # shift to your range afte
   rendered from the originals (never a shift of a shift). Folders that are no longer wanted are
   removed.
 - All four stems move, drums included: a pitched kick or 808 left behind would clash.
+- Stopping the panel (Ctrl-C, `kill`, closing the terminal) drops a render that is still
+  under way; the next start does it again. After a hard kill or a power cut, the half-written
+  folder is removed once it has been untouched for an hour.
 - The **live engines cannot change key in real time**.
 
 ### Methods (`file --method`)

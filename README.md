@@ -129,7 +129,7 @@ no latency, and the panel shows `GR −3.2 dB` while it is working.
 | Stem loop drift | 333-frame blocksize → **0.00 ms** off after 96,237 frames |
 | Limiter | +12 dB over full scale comes out at **exactly 1.0**; ten 512-frame blocks are bit-identical to one 5120-frame block |
 | Key change | tones 41–880 Hz within **0.3 cents** of the target; a kick's energy centre within **5 ms** (synthetic) |
-| Test suite | **207 tests**, no network, no audio device; needs numpy and ffmpeg only |
+| Test suite | **224 tests**, no network, no audio device; needs numpy and ffmpeg only |
 
 What is **not** verified yet, because this was built on a headless Linux box: real audio
 devices, the demucs weights, the microphone, and how the key change sounds on real recordings.

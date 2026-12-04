@@ -36,6 +36,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -85,7 +86,21 @@ _ONSET_RATIO = 2.5
 _ONSET_FLOOR = 1e-5
 
 _SHIFT_DIR_RE = re.compile(r"^transpose_([+-]\d{1,2})$")
+#: Where `shift_stems` writes before it publishes. One that nobody has touched
+#: for `_STALE_WORK_S` belongs to a process that was killed mid-render (a live
+#: one adds to it every few seconds).
+_WORK_DIR_RE = re.compile(r"^\.transpose_[+-]\d{1,2}\.[^.]+\.tmp$")
+_STALE_WORK_S = 3600.0
 _publish_lock = threading.Lock()
+
+
+class ShiftCancelled(Exception):
+    """A shift was asked to stop; nothing was published."""
+
+
+def _check(cancel: threading.Event | None) -> None:
+    if cancel is not None and cancel.is_set():
+        raise ShiftCancelled("ยกเลิกการเลื่อนคีย์")
 
 
 @dataclass(frozen=True)
@@ -121,14 +136,16 @@ def has_rubberband() -> bool:
 
 
 def shift(samples: np.ndarray, sample_rate: int, semitones: int,
-          method: Method = DEFAULT_METHOD) -> Shifted:
+          method: Method = DEFAULT_METHOD, *,
+          cancel: threading.Event | None = None) -> Shifted:
     """Shift `samples` by `semitones`, keeping length and timing.
 
     `samples` is float audio shaped ``(frames,)`` or ``(frames, channels)``;
     the result has the same shape. ``semitones == 0`` returns a copy without
     calling ffmpeg. Raises a Thai `ValueError` for a shift outside
     `CLI_RANGE`, an unknown method, or ``rubberband`` on an ffmpeg without it,
-    and a Thai `RuntimeError` when ffmpeg fails.
+    and a Thai `RuntimeError` when ffmpeg fails. Setting `cancel` from another
+    thread makes it raise `ShiftCancelled` promptly, with ffmpeg stopped.
     """
     semitones = check_semitones(semitones)
     if method not in METHODS:
@@ -145,11 +162,12 @@ def shift(samples: np.ndarray, sample_rate: int, semitones: int,
         return Shifted(audio.copy(), method)
     frames = audio if audio.ndim == 2 else audio[:, None]
     rate = int(sample_rate)
+    _check(cancel)
     if method == "hybrid":
-        out = _hybrid(frames, rate, semitones)
+        out = _hybrid(frames, rate, semitones, cancel)
     else:
         out = _filtered(frames, rate, method, semitones,
-                        _delay_frames(method, semitones, rate))
+                        _delay_frames(method, semitones, rate), cancel)
     return Shifted(out.reshape(audio.shape), method)
 
 
@@ -170,7 +188,8 @@ def _blocks(frames: np.ndarray) -> Iterator[np.ndarray]:
 
 
 def _pipe(blocks: Iterable[np.ndarray], channels: int, in_rate: int,
-          out_rate: int, chain: str, skip: int, out: np.ndarray) -> None:
+          out_rate: int, chain: str, skip: int, out: np.ndarray,
+          cancel: threading.Event | None = None) -> None:
     """Stream `blocks` through an ffmpeg filter chain and add the result to `out`.
 
     The input is padded with `_PAD_S` of silence on both sides; `skip` output
@@ -190,6 +209,7 @@ def _pipe(blocks: Iterable[np.ndarray], channels: int, in_rate: int,
         def feed() -> None:
             try:
                 for piece in itertools.chain((silence,), blocks, (silence,)):
+                    _check(cancel)
                     proc.stdin.write(np.ascontiguousarray(piece, dtype="<f4"))
             except OSError:
                 pass  # ffmpeg quit early; its exit status says why
@@ -209,6 +229,7 @@ def _pipe(blocks: Iterable[np.ndarray], channels: int, in_rate: int,
             width = 4 * channels
             position, rest = 0, b""
             while chunk := proc.stdout.read(1 << 20):
+                _check(cancel)
                 data = rest + chunk
                 count = len(data) // width
                 rest = data[count * width:]
@@ -226,6 +247,7 @@ def _pipe(blocks: Iterable[np.ndarray], channels: int, in_rate: int,
             writer.join()
             proc.stdout.close()
             proc.wait()
+        _check(cancel)  # a stopped ffmpeg is not a failure
         if failure:
             raise failure[0]
         if proc.returncode != 0:
@@ -236,7 +258,8 @@ def _pipe(blocks: Iterable[np.ndarray], channels: int, in_rate: int,
 
 
 def _filtered(frames: np.ndarray, sample_rate: int, method: str,
-              semitones: int, delay: int) -> np.ndarray:
+              semitones: int, delay: int,
+              cancel: threading.Event | None = None) -> np.ndarray:
     """Run `(frames, channels)` audio through one filter chain, `delay` undone.
 
     `delay` is how many frames late (negative: early) the filter puts things.
@@ -244,7 +267,8 @@ def _filtered(frames: np.ndarray, sample_rate: int, method: str,
     out = np.zeros(frames.shape, dtype=np.float32)
     pad = int(sample_rate * _PAD_S)
     _pipe(_blocks(frames), frames.shape[1], sample_rate, sample_rate,
-          _filter_chain(method, semitones, sample_rate), max(0, pad + delay), out)
+          _filter_chain(method, semitones, sample_rate), max(0, pad + delay),
+          out, cancel)
     return out
 
 
@@ -281,14 +305,16 @@ def _lowpassed(frames: np.ndarray,
         yield start, wet[taps - 1:taps - 1 + count].astype(np.float32)
 
 
-def _split(frames: np.ndarray,
-           sample_rate: int) -> tuple[np.ndarray, np.ndarray]:
+def _split(frames: np.ndarray, sample_rate: int,
+           cancel: threading.Event | None = None
+           ) -> tuple[np.ndarray, np.ndarray]:
     """`(low band decimated to ~3 kHz, high band at full rate)`."""
     step = _decimation(sample_rate)
     small = np.zeros((len(range(0, len(frames), step)), frames.shape[1]),
                      dtype=np.float32)
     high = np.empty(frames.shape, dtype=np.float32)
     for start, low in _lowpassed(frames, sample_rate):
+        _check(cancel)
         picked = low[-start % step::step]
         index = (start + step - 1) // step
         small[index:index + len(picked)] = picked
@@ -327,8 +353,8 @@ def _onsets(frames: np.ndarray, sample_rate: int, min_gap: int) -> np.ndarray:
     return np.array(found, dtype=np.int64)
 
 
-def _stretched(signal: np.ndarray, stretch: float,
-               sample_rate: int) -> Iterator[np.ndarray]:
+def _stretched(signal: np.ndarray, stretch: float, sample_rate: int,
+               cancel: threading.Event | None = None) -> Iterator[np.ndarray]:
     """Yield `(frames, channels)` audio made `stretch` times as long, same pitch.
 
     WSOLA: overlapping frames are copied from near where they belong, each from
@@ -353,6 +379,7 @@ def _stretched(signal: np.ndarray, stretch: float,
     ready: list[np.ndarray] = []
     previous: int | None = None
     for place in range(-hop, length, hop):
+        _check(cancel)
         nominal = int(round((place + hop) / stretch)) - hop
         first, last = nominal - reach, nominal + reach
         start: int | None = None
@@ -397,7 +424,8 @@ def _stretched(signal: np.ndarray, stretch: float,
         yield np.concatenate(ready)
 
 
-def _vocoder(signal: np.ndarray, stretch: float, rate: int) -> np.ndarray:
+def _vocoder(signal: np.ndarray, stretch: float, rate: int,
+             cancel: threading.Event | None = None) -> np.ndarray:
     """Make `(frames, channels)` audio `stretch` times as long at the same pitch.
 
     A phase vocoder with identity phase locking: each spectral peak carries its
@@ -420,6 +448,7 @@ def _vocoder(signal: np.ndarray, stretch: float, rate: int) -> np.ndarray:
     rotation = np.zeros(half + 1)
     previous, previous_at = None, 0
     for centre in range(-half, length + half + 1, hop):
+        _check(cancel)
         at = int(round(centre / stretch))
         first = at + pad - half
         spectrum = np.fft.rfft(source[first:first + n_fft] * window[:, None],
@@ -448,7 +477,8 @@ def _vocoder(signal: np.ndarray, stretch: float, rate: int) -> np.ndarray:
 
 
 def _resample_into(blocks: Iterable[np.ndarray], channels: int, claimed: int,
-                   sample_rate: int, out: np.ndarray) -> None:
+                   sample_rate: int, out: np.ndarray,
+                   cancel: threading.Event | None = None) -> None:
     """Add stretched audio to `out`, played at `claimed` Hz instead of its own.
 
     Declaring a rate higher by the pitch ratio and resampling back raises the
@@ -456,23 +486,23 @@ def _resample_into(blocks: Iterable[np.ndarray], channels: int, claimed: int,
     """
     pad = int(claimed * _PAD_S)
     _pipe(blocks, channels, claimed, sample_rate, f"aresample={sample_rate}",
-          int(round(pad * sample_rate / claimed)), out)
+          int(round(pad * sample_rate / claimed)), out, cancel)
 
 
-def _hybrid(frames: np.ndarray, sample_rate: int,
-            semitones: int) -> np.ndarray:
+def _hybrid(frames: np.ndarray, sample_rate: int, semitones: int,
+            cancel: threading.Event | None = None) -> np.ndarray:
     ratio = 2.0 ** (semitones / 12.0)
     channels = frames.shape[1]
     out = np.zeros(frames.shape, dtype=np.float32)
-    small, high = _split(frames, sample_rate)
+    small, high = _split(frames, sample_rate, cancel)
     claimed = int(round(sample_rate * ratio))
-    _resample_into(_stretched(high, claimed / sample_rate, sample_rate),
-                   channels, claimed, sample_rate, out)
+    _resample_into(_stretched(high, claimed / sample_rate, sample_rate, cancel),
+                   channels, claimed, sample_rate, out, cancel)
     del high
     low_rate = sample_rate // _decimation(sample_rate)
     claimed = int(round(low_rate * ratio))
-    _resample_into(_blocks(_vocoder(small, claimed / low_rate, low_rate)),
-                   channels, claimed, sample_rate, out)
+    _resample_into(_blocks(_vocoder(small, claimed / low_rate, low_rate, cancel)),
+                   channels, claimed, sample_rate, out, cancel)
     return out
 
 
@@ -542,8 +572,9 @@ def shifted_stem_paths(stems: Mapping[str, str],
     return {name: str(path) for name, path in paths.items()}
 
 
-def shift_stems(stems: Mapping[str, str],
-                semitones: int) -> tuple[dict[str, str], Method | None]:
+def shift_stems(stems: Mapping[str, str], semitones: int,
+                cancel: threading.Event | None = None
+                ) -> tuple[dict[str, str], Method | None]:
     """Render (once) and return the four stems shifted by `semitones`.
 
     Always reads the original `stems`, so changing the shift never stacks
@@ -551,6 +582,9 @@ def shift_stems(stems: Mapping[str, str],
     16-bit 48 kHz stereo PCM; the folder appears only when all four are done.
     An existing folder is reused without calling ffmpeg. Returns
     ``(paths, method)``; for 0 that is the originals and ``None``.
+
+    Setting `cancel` from another thread stops the render: `ShiftCancelled` is
+    raised and the files written so far are removed.
     """
     semitones = check_semitones(semitones)
     if semitones == 0:
@@ -564,18 +598,21 @@ def shift_stems(stems: Mapping[str, str],
         raise RuntimeError(f"ไม่พบสเต็มต้นฉบับ ({', '.join(missing)}) "
                            "— ลบเพลงออกจากคิวแล้วแยกเสียงใหม่")
     folder = _shift_dir(stems, semitones)
+    remove_stale_work(stems)
     work = Path(tempfile.mkdtemp(prefix=f".{folder.name}.", suffix=".tmp",
                                  dir=folder.parent))
     try:
         for name in STEMS:
+            _check(cancel)
             try:
                 # Drop each buffer as soon as possible: a song is large.
                 data = audio_io.load(stems[name], STEM_RATE)
-                shifted = shift(data, STEM_RATE, semitones).samples
+                shifted = shift(data, STEM_RATE, semitones, cancel=cancel).samples
                 del data
                 audio_io.save(work / f"{name}.wav", shifted, STEM_RATE, bits=16)
                 del shifted
             except subprocess.CalledProcessError as exc:
+                _check(cancel)
                 raise RuntimeError(
                     f"เลื่อนคีย์สเต็ม {name} ({stems[name]}) ไม่สำเร็จ "
                     f"(ffmpeg exit {exc.returncode})") from exc
@@ -594,18 +631,45 @@ def shift_stems(stems: Mapping[str, str],
 def prune_shifts(stems: Mapping[str, str], keep: set[int]) -> None:
     """Delete the shifted-stem folders of this song whose shift is not in `keep`.
 
-    Only the files this module writes are removed. Errors are ignored (Windows
-    cannot delete a file that is still open); a later call finishes the job.
+    Also removes stale half-written folders (`remove_stale_work`). Only the
+    files this module writes are removed. Errors are ignored (Windows cannot
+    delete a file that is still open); a later call finishes the job.
     """
-    try:
-        entries = list(Path(stems["vocals"]).parent.iterdir())
-    except (KeyError, TypeError, OSError):
-        return
-    for entry in entries:
+    for entry in _song_folders(stems):
         match = _SHIFT_DIR_RE.match(entry.name)
-        if (match and int(match.group(1)) not in keep
-                and not entry.is_symlink() and entry.is_dir()):
+        if match and int(match.group(1)) not in keep:
             _remove_shift_dir(entry)
+    remove_stale_work(stems)
+
+
+def remove_stale_work(stems: Mapping[str, str]) -> None:
+    """Delete half-written shift folders that a killed process left behind.
+
+    Only folders untouched for an hour go, so a render running right now, also
+    in another process, keeps its own.
+    """
+    for entry in _song_folders(stems):
+        if _WORK_DIR_RE.match(entry.name) and _idle_s(entry) > _STALE_WORK_S:
+            _remove_shift_dir(entry)
+
+
+def _song_folders(stems: Mapping[str, str]) -> list[Path]:
+    """Real directories next to this song's vocals stem."""
+    try:
+        return [entry for entry in Path(stems["vocals"]).parent.iterdir()
+                if not entry.is_symlink() and entry.is_dir()]
+    except (KeyError, TypeError, OSError):
+        return []
+
+
+def _idle_s(folder: Path) -> float:
+    """Seconds since `folder` or a stem in it last changed; 0 if unknown."""
+    try:
+        changed = [folder.stat().st_mtime]
+        changed += [path.stat().st_mtime for path in folder.glob("*.wav")]
+    except OSError:
+        return 0.0
+    return time.time() - max(changed)
 
 
 def _remove_shift_dir(folder: Path) -> None:
@@ -622,7 +686,7 @@ def _remove_shift_dir(folder: Path) -> None:
 
 __all__ = [
     "CLI_RANGE", "PANEL_RANGE", "METHODS", "DEFAULT_METHOD", "STEM_RATE",
-    "Method", "Shifted",
+    "Method", "Shifted", "ShiftCancelled",
     "check_semitones", "has_rubberband", "shift",
-    "shifted_stem_paths", "shift_stems", "prune_shifts",
+    "shifted_stem_paths", "shift_stems", "prune_shifts", "remove_stale_work",
 ]

@@ -48,13 +48,16 @@ Anything else is a 404. Local only, so no CORS handling.
 from __future__ import annotations
 
 import collections
+import functools
 import json
+import logging
 import math
 import os
+import queue
 import random
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -519,6 +522,57 @@ class StemPlayback(StemPlayer):
                 break
 
 
+#: How long `ControlPanel.shutdown` waits for a cancelled key shift to tidy up.
+_SHIFT_STOP_S = 2.5
+
+
+class _ShiftRunner:
+    """Runs key-shift jobs one after another on a daemon thread.
+
+    Each job comes with an event that asks it to stop and clean up. The thread
+    is a daemon and the caller bounds its `join`, so closing the panel never
+    hangs on a render, even one that does not listen.
+    """
+
+    def __init__(self):
+        self._jobs: queue.SimpleQueue = queue.SimpleQueue()
+        self._lock = threading.Lock()
+        self._closed = False
+        self._running: threading.Event | None = None  # its cancel event
+        self._thread = threading.Thread(target=self._run, name="transpose",
+                                        daemon=True)
+        self._thread.start()
+
+    def submit(self, job: Callable[[], None], cancel: threading.Event) -> None:
+        self._jobs.put((job, cancel))
+
+    def cancel(self) -> None:
+        """Start nothing more and ask the running job to stop."""
+        with self._lock:
+            self._closed = True
+            if self._running is not None:
+                self._running.set()
+        self._jobs.put(None)
+
+    def join(self, timeout: float) -> None:
+        self._thread.join(timeout)
+
+    def _run(self) -> None:
+        while (entry := self._jobs.get()) is not None:
+            job, cancel = entry
+            with self._lock:
+                if self._closed:
+                    return
+                self._running = cancel
+            try:
+                job()
+            except Exception as exc:  # the next job must still run
+                log.warning("งานเลื่อนคีย์ทำงานไม่สำเร็จ: %s", exc)
+            finally:
+                with self._lock:
+                    self._running = None
+
+
 class ControlPanel:
     """Owns one processor pipeline and the HTTP server in front of it."""
 
@@ -568,7 +622,8 @@ class ControlPanel:
         self._jobs: dict[str, dict] = {}
         self._jobs_lock = threading.Lock()
         self._adopt_lock = threading.Lock()
-        self._executor: ThreadPoolExecutor | None = None
+        self._runner: _ShiftRunner | None = None
+        self._closing = False  # no new jobs once shutdown has begun
         self._player: FilePlayer | StemPlayer | None = None
         self._sync_queue()
         try:
@@ -577,6 +632,7 @@ class ControlPanel:
             self._state["devices"] = []
         self._index_html: bytes | None = None
         self._server: ThreadingHTTPServer | None = None
+        self._serving = False  # `serve_forever` is in its loop
         self._server_thread: threading.Thread | None = None
         self._worker: threading.Thread | None = None
         self._stop_event = threading.Event()
@@ -844,7 +900,9 @@ class ControlPanel:
         item = self.setlist.get(item_id)
         self.setlist.remove(item_id)
         with self._jobs_lock:
-            self._jobs.pop(item_id, None)
+            job = self._jobs.pop(item_id, None)
+        if job is not None:
+            job["cancel"].set()
         if item is not None and item.stems:
             with self._adopt_lock:
                 transpose.prune_shifts(item.stems, keep=set())
@@ -1029,21 +1087,23 @@ class ControlPanel:
                 or self._stem_paths(item) is None):
             return
         with self._jobs_lock:
+            if self._closing:
+                return  # the wish is saved; the next start renders it
             job = self._jobs.get(item_id)
             if (job is not None and job["state"] == "rendering"
                     and job["semitones"] == item.transpose):
                 return
             job = {"semitones": item.transpose, "state": "rendering",
-                   "error": None}
+                   "error": None, "cancel": threading.Event()}
             self._jobs[item_id] = job
-            if self._executor is None:
-                self._executor = ThreadPoolExecutor(
-                    max_workers=1, thread_name_prefix="transpose")
-            self._executor.submit(self._run_shift, item_id, job)
+            if self._runner is None:
+                self._runner = _ShiftRunner()
+            self._runner.submit(functools.partial(self._run_shift, item_id, job),
+                                job["cancel"])
         self._sync_queue()
 
     def _run_shift(self, item_id: str, job: dict) -> None:
-        """Executor thread: render one wish unless a newer one replaced it."""
+        """Job thread: render one wish unless a newer one replaced it."""
         with self._jobs_lock:
             if self._jobs.get(item_id) is not job:
                 return
@@ -1052,10 +1112,17 @@ class ControlPanel:
         error = None
         if stems is not None:
             try:
-                transpose.shift_stems(stems, job["semitones"])
+                transpose.shift_stems(stems, job["semitones"],
+                                      cancel=job["cancel"])
                 error = self._adopt(item_id)
+            except transpose.ShiftCancelled:
+                pass  # closing, or the song was removed
             except Exception as exc:  # shown on the row, song stays playable
                 error = str(exc) or type(exc).__name__
+            if self.setlist.get(item_id) is None:
+                # Removed while rendering: nobody else will delete these.
+                with self._adopt_lock:
+                    transpose.prune_shifts(stems, keep=set())
         with self._jobs_lock:
             if self._jobs.get(item_id) is job:
                 if error:
@@ -1099,12 +1166,23 @@ class ControlPanel:
         return None
 
     def _resume_shifts(self) -> None:
-        """At server start: render wanted shifts whose files are not there."""
+        """At server start: clear what a killed run left half written, and render
+        wanted shifts whose files are not there.
+        """
         for item in self.setlist.items():
             stems = self._stem_paths(item) if item.status == "ready" else None
-            if (stems is not None and item.transpose
+            if stems is None:
+                continue
+            transpose.remove_stale_work(stems)
+            if (item.transpose
                     and not transpose.shifted_stem_paths(stems, item.transpose)):
                 self._request_shift(item.id)
+
+    @property
+    def rendering_shifts(self) -> bool:
+        """True while a key shift is rendering or waiting its turn."""
+        with self._jobs_lock:
+            return any(job["state"] == "rendering" for job in self._jobs.values())
 
     def _drop_item_key_locked(self) -> None:
         """Forget a key that belonged to a song no longer playing."""
@@ -1674,6 +1752,8 @@ class ControlPanel:
         server = ThreadingHTTPServer((self.host, self.port), _PanelHandler)
         server.daemon_threads = True
         server.panel = self  # type: ignore[attr-defined]
+        with self._jobs_lock:
+            self._closing = False
         self._resume_shifts()
         return server
 
@@ -1689,15 +1769,33 @@ class ControlPanel:
         return self
 
     def serve_forever(self) -> None:
-        """Bind and serve in the current thread (used by the CLI)."""
+        """Bind and serve in the current thread (used by the CLI).
+
+        `KeyboardInterrupt` comes through; call `shutdown` afterwards.
+        """
         if self._server is None:
             self._server = self._create_server()
+        self._serving = True
         try:
             self._server.serve_forever(poll_interval=0.2)
-        except KeyboardInterrupt:
-            pass
+        finally:
+            self._serving = False
 
     def shutdown(self) -> None:
+        """Stop everything, within a few seconds even while a key is rendering.
+
+        An unfinished shift is dropped, leaving no partial files; the wish stays
+        in the queue, so the next start renders it again.
+        """
+        # Ask the background work to stop first, wait for it last.
+        with self._jobs_lock:
+            self._closing = True
+            runner, self._runner = self._runner, None
+            self._jobs.clear()  # queued jobs find themselves replaced
+        if runner is not None:
+            runner.cancel()
+        if self.prerender is not None:
+            self.prerender.request_stop()
         self.stop_audio()
         try:
             self.api_queue_stop()
@@ -1710,16 +1808,15 @@ class ControlPanel:
                 worker.stop(timeout=2)
             except Exception:
                 pass
-        with self._jobs_lock:
-            executor, self._executor = self._executor, None
-            self._jobs.clear()  # queued jobs find themselves replaced
-        if executor is not None:
-            # Waits for the file set being written, so nothing is left half done.
-            executor.shutdown(wait=True, cancel_futures=True)
+        if runner is not None:
+            runner.join(_SHIFT_STOP_S)
         server, self._server = self._server, None
+        thread = self._server_thread
         if server is not None:
             try:
-                server.shutdown()
+                # Only a running loop can answer; waiting on any other hangs.
+                if self._serving or (thread is not None and thread.is_alive()):
+                    server.shutdown()
             except Exception:
                 pass
             try:
