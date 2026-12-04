@@ -565,7 +565,9 @@ def cmd_ui(args) -> int:
     finally:
         _say("\nกำลังหยุดแผงควบคุม ...")
         if panel.rendering_shifts:
-            _say("ยกเลิกการเลื่อนคีย์ที่ยังไม่เสร็จ (จะทำต่อเมื่อเปิดแผงครั้งหน้า)")
+            # The demo queue is thrown away, so nothing is picked up later.
+            later = "" if args.demo else " (จะทำต่อเมื่อเปิดแผงครั้งหน้า)"
+            _say("ยกเลิกการเลื่อนคีย์ที่ยังไม่เสร็จ" + later)
         panel.shutdown()
     _say("หยุดแผงควบคุมแล้ว")
     return code

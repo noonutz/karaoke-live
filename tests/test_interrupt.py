@@ -303,6 +303,22 @@ class CommandStopTests(unittest.TestCase):
                 cleaned = True
         self.assertTrue(cleaned)
 
+    def test_the_demo_panel_promises_no_next_time(self):
+        """Its invented queue is thrown away, so nothing is picked up later."""
+        for demo, promised in ((True, False), (False, True)):
+            args = cli.build_parser().parse_args(
+                ["ui"] + (["--demo"] if demo else []))
+            said = io.StringIO()
+            with self.subTest(demo=demo), \
+                    mock.patch("karaokelive.ui.ControlPanel") as made, \
+                    contextlib.redirect_stdout(said):
+                made.return_value.serve_forever.side_effect = KeyboardInterrupt
+                made.return_value.rendering_shifts = True
+                self.assertEqual(cli.cmd_ui(args), 0)
+                self.assertIn("ยกเลิกการเลื่อนคีย์ที่ยังไม่เสร็จ", said.getvalue())
+                self.assertEqual("ครั้งหน้า" in said.getvalue(), promised,
+                                 said.getvalue())
+
     def test_handlers_are_put_back_when_nothing_stopped(self):
         before = signal.getsignal(signal.SIGINT)
         with cli._stoppable():
