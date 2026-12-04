@@ -15,7 +15,7 @@ from unittest import mock
 
 import numpy as np
 
-from karaokelive import audio_io, transpose
+from karaokelive import audio_io, transpose, ui
 from karaokelive.setlist import Setlist
 from karaokelive.stem_player import STEMS, StemPlayer
 from karaokelive.ui import ControlPanel
@@ -307,7 +307,9 @@ class PlayingTests(_PanelBase):
         moved = state["now_playing"]["position_s"] - before
         # It carried on from where it was (the loop is 0-8 s long).
         self.assertGreater(moved % 8.0, 0.0)
-        self.assertLess(abs(moved - elapsed), 0.5)
+        # On a slow machine the render outlasts the loop: compare around it.
+        drift = (moved - elapsed + 4.0) % 8.0 - 4.0
+        self.assertLess(abs(drift), 0.5)
         self.wait_to_hear(466.2)
         self.assertEqual((state["key"]["key"], state["key"]["mode"]),
                          ("A#", "minor"))
@@ -343,6 +345,65 @@ class PlayingTests(_PanelBase):
                       "the shifted files")
         self.assertEqual(self.state()["key"]["key"], "G")
         self.wait_to_hear(392.0)
+
+
+class _LongSleeps:
+    """The ``time`` module of a computer whose sleeps run long."""
+
+    def __init__(self, factor: float, stall_s: float = 0.0):
+        self.factor, self.stall_s = factor, stall_s
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+    def sleep(self, seconds: float) -> None:
+        stall, self.stall_s = self.stall_s, 0.0  # once
+        time.sleep(seconds * self.factor + stall)
+
+
+class PlaybackClockTests(_PanelBase):
+    """Demo playback moves with the clock, as a sound device does."""
+
+    def play(self, item_id: str) -> None:
+        status, body = _call(self.base, "/api/queue/play", {"id": item_id})
+        self.assertEqual(status, 200, body)
+
+    def position(self) -> float:
+        return self.state()["now_playing"]["position_s"]
+
+    def next_position(self) -> tuple[float, float]:
+        """(position, time) just after the player moves, so neither is old."""
+        was = self.position()
+        now = self.wait(lambda: (p := self.position()) != was and p,
+                        "playback to move", 10.0)
+        return now, time.monotonic()
+
+    def assert_keeps_time(self, item_id: str) -> None:
+        self.start_panel()
+        with mock.patch.object(ui, "time", _LongSleeps(1.5)):
+            self.play(item_id)
+            first, began = self.next_position()
+            time.sleep(2.0)
+            last, ended = self.next_position()
+        self.assertAlmostEqual(last - first, ended - began, delta=0.3)
+
+    def test_four_stems_keep_time_when_sleeps_run_long(self):
+        item_id, _stems = self.ready_song()
+        self.assert_keeps_time(item_id)
+
+    def test_a_mix_keeps_time_when_sleeps_run_long(self):
+        stems = _make_stems(self.dir / "mix")
+        item = self.setlist.add(stems["other"], title="mix")
+        self.setlist.set_status(item.id, "ready", instrumental=stems["other"])
+        self.assert_keeps_time(item.id)
+
+    def test_a_long_stall_is_not_skipped_over(self):
+        item_id, _stems = self.ready_song()
+        self.start_panel()
+        with mock.patch.object(ui, "time", _LongSleeps(1.0, stall_s=3.0)):
+            self.play(item_id)
+            first, _when = self.next_position()
+        self.assertLess(first, 1.5)  # carries on, without jumping 3 s ahead
 
 
 class RetargetTests(unittest.TestCase):

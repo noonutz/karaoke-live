@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import socket
 import sys
 import tempfile
 import unittest
@@ -238,6 +239,27 @@ class QueueStepTests(_Base):
         self.assertEqual(outcome.status, "FAIL")
         self.assertIn(".[ml]", outcome.actual)
         self.assertEqual(len(tools.calls), 1)
+
+
+class UnreachablePanelTests(_Base):
+    def test_the_report_keeps_what_the_server_said(self):
+        def tools(argv):
+            if argv[-2:] == ["queue", "list"]:
+                return 0, "[พร้อม] doctor-sample (abc) 0:16"
+            return 0, "ok"
+
+        steps = (("obs", {}, _no_questions),
+                 ("queue", {"with_ml": True}, _answers("")))
+        with socket.socket() as taken:
+            taken.bind(("127.0.0.1", 0))  # `karaokelive ui` cannot have it
+            port = taken.getsockname()[1]
+            for check_id, options, ask in steps:
+                with self.subTest(step=check_id), mock.patch.object(
+                        doctor, "_free_port", return_value=port):
+                    outcome, _ = self.run_one(check_id, tools, ask=ask, **options)
+                    self.assertEqual(outcome.status, "FAIL")
+                    self.assertIn(f"--port {port}", outcome.command)
+                    self.assertIn("เปิดแผงควบคุมที่พอร์ต", outcome.tail)
 
 
 class CommandTests(_Base):

@@ -29,6 +29,8 @@ The first tagged release.
 - The panel header overflowed a phone screen.
 - Ctrl-C ends a command with a short message instead of a traceback; `kill` and closing the terminal stop it the same way.
 - A separation interrupted with Ctrl-C could be marked as failed instead of being redone on the next run.
+- The panel could not be opened until a lookup of the computer's name had finished, about 35 seconds on macOS build servers.
+- In demo mode the playback position fell behind the clock on a busy computer.
 
 ### Known limitations
 

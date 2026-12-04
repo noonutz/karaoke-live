@@ -248,6 +248,15 @@ def _fetch(url: str, server: subprocess.Popen, seconds: float = 20.0) -> str:
             time.sleep(0.2)
 
 
+def _panel_outcome(status: str, actual: str, base: str, log: Path,
+                   demo: bool = True) -> Outcome:
+    """An outcome carrying the panel's command and the end of what it printed."""
+    port = base.rsplit(":", 1)[1]
+    command = f"karaokelive ui{' --demo' if demo else ''} --port {port}"
+    return Outcome(status, actual, command, None,
+                   tail(log.read_text(encoding="utf-8", errors="replace")))
+
+
 # -- steps --------------------------------------------------------------------
 
 def _check_environment(ctx: Context, _ask: Ask) -> Outcome:
@@ -341,17 +350,16 @@ def _check_panel(ctx: Context, _ask: Ask) -> Outcome:
     with _panel(ctx, "panel") as (base, server, log):
         answers = {path: _fetch(base + path, server) for path in ("/", "/overlay")}
     detail = ", ".join(f"{path} -> {status}" for path, status in answers.items())
-    return Outcome(PASS if set(answers.values()) == {"200"} else FAIL,
-                   detail + " (ปิดเซิร์ฟเวอร์แล้ว)",
-                   f"karaokelive ui --demo --port {base.rsplit(':', 1)[1]}", None,
-                   tail(log.read_text(encoding="utf-8", errors="replace")))
+    return _panel_outcome(PASS if set(answers.values()) == {"200"} else FAIL,
+                          detail + " (ปิดเซิร์ฟเวอร์แล้ว)", base, log)
 
 
 def _check_overlay(ctx: Context, ask: Ask) -> Outcome:
-    with _panel(ctx, "overlay") as (base, server, _log):
+    with _panel(ctx, "overlay") as (base, server, log):
         reached = _fetch(base + "/overlay", server)
         if reached != "200":
-            return Outcome(FAIL, f"เปิดหน้า overlay ไม่ได้: {reached}")
+            return _panel_outcome(FAIL, f"เปิดหน้า overlay ไม่ได้: {reached}",
+                                  base, log)
         if not _ready(ask, f"เปิด {base} ในเบราว์เซอร์ แล้วเพิ่ม Browser Source ใน "
                            f"OBS ที่ {base}/overlay ขนาด 1000x200 และกดเริ่มในแผง"):
             return Outcome(SKIP, "ผู้ทดสอบขอข้าม")
@@ -517,9 +525,12 @@ def _check_queue(ctx: Context, ask: Ask) -> Outcome:
         return _outcome(FAIL, "แยก 4 สเต็มไม่สำเร็จ (ดูท้าย log)", done)
     if ctx.auto:
         return _outcome(PASS, "เพลงในคิวขึ้นสถานะพร้อม (ยังไม่ได้ฟัง)", done)
-    with _panel(ctx, "queue", demo=False) as (base, server, _log):
-        if _fetch(base + "/", server) != "200":
-            return _outcome(FAIL, "แยกเสียงสำเร็จ แต่เปิดแผงควบคุมไม่ได้", done)
+    with _panel(ctx, "queue", demo=False) as (base, server, log):
+        reached = _fetch(base + "/", server)
+        if reached != "200":
+            return _panel_outcome(
+                FAIL, f"แยกเสียงสำเร็จ แต่เปิดแผงควบคุมไม่ได้: {reached}",
+                base, log, demo=False)
         if not _ready(ask, f"เปิด {base} กดคิวเพลง แล้วกดเล่น ลองตัดกลอง วน 4 ห้อง "
                            "เสียงร้อง และปุ่ม - / + ปรับคีย์"):
             return _outcome(SKIP, "แยกเสียงสำเร็จ แต่ผู้ทดสอบขอข้ามการฟัง", done)

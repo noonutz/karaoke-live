@@ -55,9 +55,10 @@ import math
 import os
 import queue
 import random
+import socketserver
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -254,6 +255,29 @@ def _item_payload(item) -> dict:
     }
 
 
+#: Demo playback wakes this often, and makes up at most this much lost time at
+#: once: after a longer stall it carries on instead of jumping ahead.
+_DEMO_STEP_S = 0.1
+_DEMO_CATCH_UP_S = 1.0
+
+
+def _demo_ticks(stop: threading.Event) -> Iterator[float]:
+    """Yield the seconds of audio that are due, until `stop` is set.
+
+    A sound device keeps real time. A timer thread does so only if it counts
+    the time that really passed: sleeps run long (more on macOS, or while a key
+    is rendering), and counting the time asked for makes playback fall behind.
+    """
+    last = time.monotonic()
+    while not stop.is_set():
+        time.sleep(_DEMO_STEP_S)
+        if stop.is_set():
+            return
+        now = time.monotonic()
+        yield min(now - last, _DEMO_CATCH_UP_S)
+        last = now
+
+
 class FilePlayer:
     """Plays one rendered instrumental file.
 
@@ -375,14 +399,10 @@ class FilePlayer:
             pass
 
     def _demo_run(self) -> None:
-        step = 0.1
-        while not self._stop.is_set():
-            time.sleep(step)
-            if self._stop.is_set():
-                break
+        for due_s in _demo_ticks(self._stop):
             try:
                 ended = self._panel._advance_playback(
-                    step, loop=False, item_id=self.item_id)
+                    due_s, loop=False, item_id=self.item_id)
             except Exception:
                 break
             if ended:
@@ -506,13 +526,13 @@ class StemPlayback(StemPlayer):
             pass
 
     def _demo_run(self) -> None:
-        step = 0.1
-        while not self._stop.is_set():
-            time.sleep(step)
-            if self._stop.is_set():
-                break
+        due = 0.0  # frames owed, keeping the fraction for the next round
+        for due_s in _demo_ticks(self._stop):
+            due += due_s * self.sample_rate
+            frames = int(due)
+            due -= frames
             try:
-                self.read(max(int(step * self.sample_rate), 1))
+                self.read(frames)
                 ended = self._at_end
                 self._panel._sync_stem_position(
                     self, self.item_id, finished=ended)
@@ -1749,8 +1769,7 @@ class ControlPanel:
         return self.port
 
     def _create_server(self) -> ThreadingHTTPServer:
-        server = ThreadingHTTPServer((self.host, self.port), _PanelHandler)
-        server.daemon_threads = True
+        server = _PanelServer((self.host, self.port), _PanelHandler)
         server.panel = self  # type: ignore[attr-defined]
         with self._jobs_lock:
             self._closing = False
@@ -1827,6 +1846,22 @@ class ControlPanel:
         if thread and thread.is_alive() \
                 and thread is not threading.current_thread():
             thread.join(timeout=5)
+
+
+class _PanelServer(ThreadingHTTPServer):
+    """The panel's HTTP server."""
+
+    daemon_threads = True
+
+    def server_bind(self) -> None:
+        """Bind without looking up this computer's name.
+
+        `HTTPServer.server_bind` calls `socket.getfqdn` between bind and listen,
+        for a name nothing here reads. Where that reverse lookup goes unanswered
+        (about 35 s on macOS CI) nobody can connect until it gives up.
+        """
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 class _PanelHandler(BaseHTTPRequestHandler):
