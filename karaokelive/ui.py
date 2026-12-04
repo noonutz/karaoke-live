@@ -84,6 +84,7 @@ import queue
 import random
 import re
 import socketserver
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -2215,6 +2216,12 @@ class _PanelServer(ThreadingHTTPServer):
         """
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
+
+    def handle_error(self, request, client_address) -> None:
+        """Say nothing when the browser hung up; report everything else."""
+        if isinstance(sys.exc_info()[1], (ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
 
 
 class _PanelHandler(BaseHTTPRequestHandler):

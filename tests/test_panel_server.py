@@ -5,9 +5,14 @@ Run: .venv/bin/python -m unittest discover -s tests -t . -v
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
+import socket
+import struct
 import tempfile
+import threading
 import textwrap
 import time
 import unittest
@@ -399,6 +404,49 @@ class DemoQueueTests(unittest.TestCase):
                          and r["แมวส้มบนรั้วบ้านเช่า"]["status"] == "ready" and r)
         self.assertEqual(rows["จดหมายจากตลาดน้ำ"]["status"], "ready")
         self.assertFalse(self.state_dir.exists())
+
+class HungUpTests(_PanelBase):
+    """A browser that drops the connection is not an error worth printing."""
+
+    def test_a_connection_reset_mid_request_prints_nothing(self):
+        self.start_panel()
+        server = self.panel._server
+        finished = threading.Event()
+        close = server.shutdown_request
+
+        def noted(request):
+            close(request)
+            finished.set()
+
+        said = io.StringIO()
+        with mock.patch.object(server, "shutdown_request", side_effect=noted), \
+                contextlib.redirect_stderr(said):
+            client = socket.create_connection(
+                ("127.0.0.1", self.panel.bound_port), timeout=10)
+            client.sendall(b"GET /api/state HTTP/1.1\r\n")
+            time.sleep(0.2)  # let the server get to waiting for the rest
+            client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
+                              struct.pack("ii", 1, 0))
+            client.close()  # with a reset, not a goodbye
+            self.assertTrue(finished.wait(10))
+        self.assertEqual(said.getvalue(), "")
+
+    def test_only_hang_ups_are_kept_quiet(self):
+        self.start_panel()
+        for error, quiet in ((ConnectionResetError(), True),
+                             (BrokenPipeError(), True),
+                             (RuntimeError("a real fault"), False),
+                             (PermissionError("another"), False)):
+            said = io.StringIO()
+            with self.subTest(error), contextlib.redirect_stderr(said):
+                try:
+                    raise error
+                except Exception:
+                    self.panel._server.handle_error(None, ("127.0.0.1", 1))
+                if quiet:
+                    self.assertEqual(said.getvalue(), "")
+                else:
+                    self.assertIn("Traceback", said.getvalue())
 
 
 if __name__ == "__main__":
