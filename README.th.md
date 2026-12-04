@@ -47,8 +47,9 @@ cd karaoke-live
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[live]"         # ตัดเสียงสด
-pip install -e ".[live,ml]"      # หรือบรรทัดนี้: เพิ่ม demucs และคิวเพลง (ดาวน์โหลดใหญ่)
 ```
+
+ถ้าจะใช้คิวเพลงหรือเอนจิน `demucs` ให้รัน `pip install -e ".[ml]"` เพิ่ม (ดาวน์โหลดใหญ่: PyTorch และ Demucs)
 
 ถ้าไม่อยาก clone: `pip install "karaoke-live[live] @ git+https://github.com/noonutz/karaoke-live@v0.1.0"`
 ถ้าอยากได้โค้ดล่าสุดจาก `master` ให้ตัด `--branch v0.1.0` ออก

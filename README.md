@@ -47,8 +47,10 @@ cd karaoke-live
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[live]"         # live audio
-pip install -e ".[live,ml]"      # or this: adds demucs and the setlist (a large download)
 ```
+
+For the setlist and the `demucs` engine, also run `pip install -e ".[ml]"`: a large download
+(PyTorch and Demucs).
 
 Without a clone: `pip install "karaoke-live[live] @ git+https://github.com/noonutz/karaoke-live@v0.1.0"`.
 Leave out `--branch v0.1.0` to follow `master`.
