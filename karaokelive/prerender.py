@@ -244,7 +244,8 @@ class PrerenderWorker(threading.Thread):
     """Drain a `Setlist` in the background, one item at a time, newest last.
 
     `separator` is `(source, out_dir) -> stems dict or instrumental path`
-    and defaults to `separate_file`; pass a stub in tests. A dict result is
+    and defaults to `separate_file`; pass a stub in tests. Its `out_dir` is the
+    song's own folder, `<out_dir>/<item id>`. A dict result is
     stored as 4-stem `stems` (plus what `analyze` finds, never failing the
     render); a plain string result is stored as the legacy 2-stem
     `instrumental` path. Failed items stay failed (no retries) until the user
@@ -317,8 +318,11 @@ class PrerenderWorker(threading.Thread):
         extra = {}
         if self._report_progress:
             extra["on_progress"] = lambda percent: work.update(percent=percent)
+        # One folder per song: demucs names a track's folder after the file
+        # name alone, so `a/song.mp3` and `b/song.mp3` would otherwise share it.
+        out_dir = str(Path(self.out_dir) / item.id)
         try:
-            result = self.separator(item.source, self.out_dir, **extra)
+            result = self.separator(item.source, out_dir, **extra)
         except Exception as exc:  # every failure becomes a failed item
             if self._interrupted():
                 return  # stays "rendering": the next run does it again
