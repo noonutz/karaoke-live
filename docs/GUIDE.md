@@ -8,6 +8,7 @@ Everything that is true but too long for the front page.
 - [Vocal range fit](#vocal-range-fit)
 - [Changing the key](#changing-the-key)
 - [Setlist and playback](#setlist-and-playback)
+- [The control panel](#the-control-panel)
 - [Engines, in detail](#engines-in-detail)
 - [Verification log](#verification-log)
 - [Testing on hardware](MAC-TEST.md)
@@ -85,7 +86,7 @@ karaokelive range --set "A2:C5"        # or type it
 karaokelive range --show
 ```
 
-After that, `karaokelive key` and the panel's key card report the song's measured range and
+After that, `karaokelive key` and the panel report the song's measured range and
 whether it fits, plus the smallest transposition that would make it fit. The shift is computed
 on the song's range, not guessed from the key.
 
@@ -150,7 +151,7 @@ versions of a song of yours to compare.
 ## Setlist and playback
 
 Live ML separation costs a chunk of latency because the model needs the future. A setlist
-sidesteps that: queue the songs before the stream, let `queue run` (or the drawer's
+sidesteps that: queue the songs before the stream, let `queue run` (or the panel's
 *แยกเสียงเพลงที่รอ*) separate them in the background while you sing the current one, then play
 the ready stems with zero separation latency.
 
@@ -163,6 +164,23 @@ the ready stems with zero separation latency.
   rather than your system audio; stop it to go back.
 - Stems stream from disk block by block with the stdlib `wave` module — nothing loads a whole
   song into RAM — and a loop carries the sub-block remainder so it cannot drift.
+- While the panel separates a song it shows the percentage that `demucs` prints. When there is
+  none to read (several models in a bag, or a first-run download), it shows the time spent.
+
+## The control panel
+
+- **คิวเพลง** (the setlist) is the first page. The playing song, or the one that would play next,
+  opens into its controls. **เสียงสด** is live sound. Devices, engine, your saved range and the
+  demo scenes are in the settings sheet.
+- Keys: `Space` starts or stops what the page shows, `Esc` closes an open sheet and otherwise
+  silences everything, `−` `+` `0` change the key and `N` plays the next song. They work on a
+  Thai keyboard layout too, and not while you are typing in a field.
+- `karaokelive ui --demo` never reads or changes your setlist: it builds an invented one in a
+  temporary folder, removed when the panel stops.
+- The page and the overlay load no file from the internet. The font is Anuphan (SIL Open Font
+  License, `karaokelive/web/fonts/OFL.txt`).
+- To control it from a phone on the same network, start it with `--host 0.0.0.0` and open
+  `http://<computer-address>:8765`. There is no password: anyone on that network can control it.
 
 ## Engines, in detail
 

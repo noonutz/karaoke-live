@@ -260,19 +260,39 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIsNone(self._state()["now_playing"])
 
-    def test_queue_drawer_markup(self):
+    def test_panel_markup(self):
         _status, ctype, raw = _get(self.base, "/")
         self.assertIn("text/html", ctype)
         html = raw.decode("utf-8")
-        self.assertIn('id="btnQueue"', html)
-        self.assertIn("คิวเพลง", html)
-        self.assertIn('id="queueDrawer"', html)
-        self.assertIn('role="dialog"', html)
-        self.assertIn('aria-modal="true"', html)
-        self.assertIn('id="queueScrim"', html)
-        self.assertIn("วาง path ไฟล์เสียง", html)
-        self.assertIn("แยกเสียงเพลงที่รอ", html)
-        self.assertIn("คิวเพลง (", html)
+        # The setlist is on the page itself; setup lives in a modal sheet.
+        self.assertIn('id="line"', html)
+        for sheet in ("settings", "songSheet", "addSheet"):
+            self.assertRegex(
+                html, f'<dialog [^>]*id="{sheet}"[^>]*aria-modal="true"')
+        for words in ("คิวเพลง", "เสียงสด", "เงียบ", "ตัดกลอง", "วน 4 ห้อง",
+                      "ตามช่วงเสียง", "วางที่อยู่ไฟล์เพลง",
+                      "แยกเสียงเพลงที่รอ", "เสียงนักร้องต้นฉบับ",
+                      "ตัดเสียงร้อง"):
+            self.assertIn(words, html)
+        # Thai labels stand on their own, without an English copy.
+        markup = re.sub(r"<(script|style)\b.*?</\1>", "", html, flags=re.S)
+        self.assertNotIn('lang="en"', markup)
+        for english in ("(devices)", "(capture)", "(output)", "(engine)",
+                        "(vocal cut)", "(key)", "(play along)"):
+            self.assertNotIn(english, markup)
+
+    def test_pages_work_without_the_internet(self):
+        for path in ("/", "/overlay"):
+            _status, _ctype, raw = _get(self.base, path)
+            html = raw.decode("utf-8")
+            fetched = re.findall(
+                r"""(?:src=|href=|url\()\s*["']?(https?:)?//""", html)
+            self.assertEqual(fetched, [], path)
+            fonts = re.findall(r"""url\((/fonts/[^)]+)\)""", html)
+            self.assertEqual(len(fonts), 2, path)
+            for font in fonts:
+                status, ctype, _raw = _get(self.base, font)
+                self.assertEqual((status, ctype), (200, "font/woff2"), font)
 
     def test_unknown_paths_404(self):
         try:

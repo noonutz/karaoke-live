@@ -17,9 +17,11 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, audio_io
+from . import __version__, audio_io, realtime
 from . import transpose
 from .engines import ENGINES, create_engine
+from .engines.demucs_ml import require_demucs
+from .errors import SetupProblem
 from .keydetect import NOTE_NAMES, detect_key, transpose_key
 from .range import Profile, estimate_range, fit_song, midi_to_name, name_to_midi
 from .realtime import LiveRouter, format_devices, list_devices
@@ -136,6 +138,7 @@ def _engine(args, sample_rate: int):
     elif args.engine == "channel":
         extra = {"side": args.side}
     elif args.engine == "demucs":
+        require_demucs()  # before any audio device or stream is opened
         extra = {"chunk_s": args.chunk_s, "overlap_s": args.overlap_s}
     return create_engine(args.engine, sample_rate, args.vocal_level, **extra)
 
@@ -339,10 +342,10 @@ def cmd_range(args) -> int:
                   file=sys.stderr)
             return 2
         try:
-            import sounddevice as sd
-        except Exception:
-            print("อัดเสียงไม่ได้: ไม่พบ sounddevice — "
-                  "ใช้ karaokelive range --from-file <audio> แทน",
+            sd = realtime._sd()
+        except SetupProblem as exc:
+            print(f"อัดเสียงไม่ได้: {exc}\n"
+                  "หรือใช้ karaokelive range --from-file <audio> แทน",
                   file=sys.stderr)
             return 1
         try:
@@ -473,7 +476,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_ui.add_argument("--port", type=int, default=8765)
     p_ui.add_argument("--host", default="127.0.0.1")
     p_ui.add_argument("--demo", action="store_true",
-                      help="synthesize meters/key with no audio device")
+                      help="try the panel with made-up songs and signal; "
+                           "needs no audio device and leaves your queue alone")
     p_ui.set_defaults(func=cmd_ui)
 
     p_doctor = sub.add_parser(
@@ -535,6 +539,8 @@ def cmd_ui(args) -> int:
     panel = ControlPanel(port=args.port, host=args.host, demo=args.demo)
     print(f"เปิดแผงควบคุมที่ http://{args.host}:{args.port} "
           f"กด Ctrl-C เพื่อหยุด", flush=True)
+    if args.demo:
+        _say("โหมดทดลอง: เพลงและสัญญาณเป็นของสมมติ ไม่แตะคิวจริงของคุณ")
     code = 0
     try:
         panel.serve_forever()
@@ -730,6 +736,9 @@ def main(argv: list[str] | None = None) -> int:
         except KeyboardInterrupt:
             _say("\nยกเลิกแล้ว", sys.stderr)
             return 130
+        except SetupProblem as exc:
+            _say(f"error: {exc}", sys.stderr)
+            return 1
 
 
 if __name__ == "__main__":

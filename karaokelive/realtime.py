@@ -15,6 +15,7 @@ cables need: "BlackHole 2ch" on macOS, "CABLE Input" on Windows.
 """
 from __future__ import annotations
 
+import sys
 import threading
 import time
 from typing import Iterable
@@ -22,17 +23,35 @@ from typing import Iterable
 import numpy as np
 
 from .engines.base import Engine
+from .errors import SetupProblem
 from .mastering import Limiter
+
+
+def audio_advice(error: BaseException) -> str:
+    """What to run on this system when `import sounddevice` raised `error`."""
+    system = None  # the command that installs PortAudio, where there is one
+    if sys.platform.startswith("linux"):
+        system = "sudo apt install libportaudio2 (Debian/Ubuntu)"
+    elif sys.platform == "darwin":
+        system = "brew install portaudio"
+    if isinstance(error, ImportError):  # the Python package itself is missing
+        text = "ยังไม่ได้ติดตั้ง sounddevice ติดตั้งด้วย: pip install sounddevice"
+        # on Windows the package brings PortAudio along
+        return f"{text} และติดตั้ง PortAudio ด้วย: {system}" if system else text
+    text = "ไม่พบไลบรารีเสียง PortAudio"
+    if system:
+        return f"{text} ติดตั้งด้วย: {system}"
+    if sys.platform == "win32":
+        return (f"{text} ติดตั้ง sounddevice ใหม่ด้วย: "
+                "pip install --force-reinstall sounddevice")
+    return f"{text} ติดตั้งไลบรารีนี้ของระบบก่อน"
 
 
 def _sd():
     try:
         import sounddevice as sd
     except Exception as exc:  # pragma: no cover - optional dependency
-        raise RuntimeError(
-            "live mode needs sounddevice: pip install sounddevice "
-            "(macOS: brew install portaudio)"
-        ) from exc
+        raise SetupProblem(audio_advice(exc)) from exc
     return sd
 
 

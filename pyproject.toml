@@ -13,7 +13,7 @@ dependencies = ["numpy>=1.24"]
 
 [project.optional-dependencies]
 live = ["sounddevice>=0.4"]
-ml = ["demucs>=4.0", "torch", "torchaudio"]
+ml = ["demucs>=4.1", "torch", "torchaudio"]
 dev = ["pytest"]
 
 [project.scripts]
@@ -26,4 +26,4 @@ packages = ["karaokelive", "karaokelive.engines"]
 version = { attr = "karaokelive.__version__" }
 
 [tool.setuptools.package-data]
-karaokelive = ["web/*.html"]
+karaokelive = ["web/*.html", "web/fonts/*.woff2", "web/fonts/OFL.txt"]

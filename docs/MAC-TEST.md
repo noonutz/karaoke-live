@@ -85,11 +85,11 @@ Fail: `--record` falls back to a Thai hint — the input device is not resolvabl
 ```bash
 karaokelive queue add song.mp3
 karaokelive queue run             # first run downloads the demucs weights
-karaokelive ui                    # open the queue drawer, press play
+karaokelive ui                    # press เล่น on the song
 ```
 
 Pass: the item reaches พร้อม, playback works, and the three play-along controls enable
-(ตัดกลอง / วน 4 ห้อง / เสียงร้อง). The loop should land on a bar, not mid-word.
+(ตัดกลอง / วน 4 ห้อง / เสียงนักร้องต้นฉบับ). The loop should land on a bar, not mid-word.
 
 ## 7. Changing the key
 
@@ -101,7 +101,7 @@ karaokelive file some_song.mp3 other.wav --transpose -2 --vocal-level 0 --method
 Pass: `lower.wav` (the default `hybrid` method) is two semitones down, the drums stay
 sharp and in time, and the bass is in tune. Listen for warbling on long notes and
 smeared snare hits, and say which of the two files sounds better — `karaokelive doctor`
-asks exactly this. In the panel, open the queue drawer and use − / + on a ready song,
+asks exactly this. In the panel, use − / + on a ready song,
 also while it plays: it should carry on from the same spot a few seconds later.
 
 ## 8. The things that can only break on hardware

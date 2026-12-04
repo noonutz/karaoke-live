@@ -15,7 +15,7 @@
 <p align="center"><b>English</b> · <a href="README.th.md">ไทย</a></p>
 
 <p align="center">
-  <img src="docs/control-panel.png" alt="The control panel on its demo signal: audio devices, vocal cut, level meters and the detected key" width="900">
+  <img src="docs/control-panel.png" alt="The control panel: the setlist drawn as a line of stations, the playing song moved from A minor to G minor with its controls, and the next song under it; sample data" width="900">
 </p>
 
 ## What it does
@@ -42,7 +42,7 @@ A virtual cable is a driver that hands the sound of one program to another.
 ### Install
 
 ```bash
-git clone --branch v0.1.0 https://github.com/noonutz/karaoke-live
+git clone --branch v0.2.0 https://github.com/noonutz/karaoke-live
 cd karaoke-live
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
@@ -52,19 +52,22 @@ pip install -e ".[live]"         # live audio
 For the setlist and the `demucs` engine, also run `pip install -e ".[ml]"`: a large download
 (PyTorch and Demucs).
 
-Without a clone: `pip install "karaoke-live[live] @ git+https://github.com/noonutz/karaoke-live@v0.1.0"`.
-Leave out `--branch v0.1.0` to follow `master`.
+Without a clone: `pip install "karaoke-live[live] @ git+https://github.com/noonutz/karaoke-live@v0.2.0"`.
+Leave out `--branch v0.2.0` to follow `master`.
 
 ### First run
 
 ```bash
-karaokelive ui --demo    # 1. try the panel on a simulated signal, no audio device needed
+karaokelive ui --demo    # 1. try the panel with invented songs, no audio device needed
 karaokelive doctor       # 2. check this installation and write a report
 karaokelive ui           # 3. the real panel, at http://127.0.0.1:8765
 ```
 
-Ctrl-C stops the panel. Inside it, the red **เงียบ** (silence) button, or `Esc` while the queue is
-closed, stops all sound at once. The panel's labels are in Thai.
+Ctrl-C stops the panel. Inside it, the red **เงียบ** (silence) button stops all sound at once, and
+so does `Esc` when no sheet is open. `Space` starts or stops, `−` `+` `0` change the key and `N`
+plays the next song. The panel's labels are in Thai. `ui --demo` works in a temporary folder and
+never reads or changes your own queue; its settings sheet can show an empty queue, a playback error
+and missing devices.
 
 ## Recipes
 
@@ -92,15 +95,13 @@ The first needs no model. The second separates the vocal with ML and needs the `
 ```bash
 karaokelive queue add song1.mp3 song2.mp3
 karaokelive queue run       # separate everything that is waiting
-karaokelive ui              # open คิวเพลง (queue) and press เล่น (play)
+karaokelive ui              # on คิวเพลง (the setlist), press เล่น (play)
 ```
 
-Needs the `ml` extra. Ready songs play without any separation delay, with **ตัดกลอง** (drum cut),
-**วน 4 ห้อง** (loop four bars) and **เสียงร้อง** (vocal level: 0 karaoke, 50 harmony, 100 original).
-
-<p align="center">
-  <img src="docs/queue-drawer.png" alt="The queue drawer with three ready songs, one shifted from A minor to G minor and playing; sample data" width="900">
-</p>
+Needs the `ml` extra. Ready songs play without any separation delay. The playing song opens into
+its controls: **เสียงนักร้องต้นฉบับ** (the original singer: 0 karaoke, 50 sing along, 100 original;
+a song starts at 0 and the panel remembers your choice), **ตัดกลอง** (drum cut) and **วน 4 ห้อง**
+(loop four bars).
 
 ### Sing in your key
 
@@ -111,15 +112,22 @@ karaokelive file song.mp3 lower.wav --transpose -2   # cut the vocal and shift: 
 karaokelive queue add song.mp3 --transpose auto      # shift to your range after separation
 ```
 
-In the queue, a ready four-stem song has **−** / **+** (−6 to +6) and **ตามช่วงเสียง** (fit my range).
+In the panel, a ready four-stem song has **−** / **+** (−6 to +6) and **ตามช่วงเสียง** (fit my range).
 They work while the song plays: the new key is rendered in the background (about half a minute for
 a four-minute song on a 2-core test machine) and playback carries on from the same spot.
 
 ### Show key and BPM on your stream
 
 ```bash
-karaokelive ui     # press เริ่ม (start)
+karaokelive ui     # open เสียงสด (live sound) and press เริ่ม (start)
 ```
+
+The เสียงสด tab shows the key in large type, whether the song fits your range, and **ตัดเสียงร้อง**
+(vocal cut), which can be changed while it runs.
+
+<p align="center">
+  <img src="docs/live-sound.png" alt="The live sound tab on the demo signal: the detected key in large type, a stop button, the vocal cut and the devices in use" width="900">
+</p>
 
 In OBS, add a Browser Source at `http://127.0.0.1:8765/overlay`, size 1000×200. Append
 `?scale=1.6` to enlarge it, or `?simple=1` to hide BPM and chord.
@@ -128,8 +136,8 @@ In OBS, add a Browser Source at `http://127.0.0.1:8765/overlay`, size 1000×200.
   <img src="docs/overlay.png" alt="The overlay twice: on live sound with key, BPM and chord; on a queued song shifted by −2 with its new key" width="780">
 </p>
 
-Top: live sound. Bottom: a queued song moved down two semitones. BPM and chord are measured on
-live sound only.
+Top: live sound. Bottom: a queued song moved down two semitones. A queued song shows the BPM
+measured when it was separated; chords are shown for live sound only.
 
 ## How it works
 
@@ -157,7 +165,7 @@ flowchart LR
 
 The limiter is there because centre cancel can boost side-panned sound by up to +6 dB and stems
 add up; without it a loud track clips in OBS. It treats both channels alike and does not look
-ahead, so it adds no latency. While it works, the panel shows how much it takes off (`GR −3.2 dB`).
+ahead, so it adds no latency. While it works, the panel shows how much it takes off (`กันเสียงเกิน: ลดลง 3.2 dB`).
 
 ## Measured results
 
@@ -174,10 +182,11 @@ Measured on a Linux machine without audio hardware; method in the
 | Limiter | +12 dB over full scale comes out at **exactly 1.0**; ten 512-frame blocks are bit-identical to one of 5120 |
 | Key change, pitch | tones 41–880 Hz within **0.3 cents** of the target (synthetic) |
 | Key change, timing | 120 short hits: energy centre moves at most **2.7 ms** at −2 and **14.5 ms** at −12 (synthetic) |
-| Test suite | **229 tests**, no internet and no audio device; numpy and ffmpeg only |
+| Test suite | **280 tests**, no internet and no audio device; numpy and ffmpeg only |
 
 **Not verified yet:** real audio devices, the demucs weights, the microphone, the overlay inside
-OBS, and how the key change sounds on real recordings. `karaokelive doctor` and the
+OBS, the panel on a real phone or in Safari and Firefox, and how the key change sounds on real
+recordings. `karaokelive doctor` and the
 [Mac test guide](docs/MAC-TEST.md) are for the machine that will prove those.
 
 ## Limits
