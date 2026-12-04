@@ -12,8 +12,10 @@ log per step.
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import platform
+import re
 import shlex
 import shutil
 import site
@@ -24,7 +26,7 @@ import threading
 import time
 import urllib.request
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -245,6 +247,16 @@ def _panel(ctx: Context, name: str,
                 server.wait()
 
 
+def _panel_state(base: str) -> dict | None:
+    """`/api/state` of a panel started here, or `None` if it does not answer."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(base + "/api/state", timeout=5) as response:
+            return json.load(response)
+    except (OSError, ValueError):
+        return None
+
+
 def _fetch(url: str, server: subprocess.Popen, seconds: float = 20.0) -> str:
     """HTTP status of `url` as text, waiting for the server to come up."""
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -373,11 +385,14 @@ def _check_overlay(ctx: Context, ask: Ask) -> Outcome:
         if reached != "200":
             return _panel_outcome(FAIL, f"เปิดหน้า overlay ไม่ได้: {reached}",
                                   base, log)
-        if not _ready(ask, f"เปิด {base} ในเบราว์เซอร์ แล้วเพิ่ม Browser Source ใน "
-                           f"OBS ที่ {base}/overlay ขนาด 1000x200 และกดเริ่มในแผง"):
+        if not _ready(ask, f"ใน OBS เพิ่ม Browser Source ที่ {base}/overlay "
+                           "กว้าง 1920 สูง 1080 (canvas แนวตั้ง: 1080 x 1920) "
+                           f"แล้วเปิด {base} ในเบราว์เซอร์: เล่นเพลงในคิว กดหยุด "
+                           "แล้วไปแท็บเสียงสด กดเริ่ม"):
             return Outcome(SKIP, "ผู้ทดสอบขอข้าม")
-        return _confirm(ask, "แผงควบคุมได้ และ overlay แสดงคีย์/BPM/คอร์ดทับภาพกล้อง"
-                             "โดยพื้นหลังโปร่งใสใช่ไหม")
+        return _confirm(ask, "ตอนเล่นเพลงเห็นป้ายคีย์ ชื่อเพลง และเพลงถัดไปทับภาพ"
+                             "โดยพื้นหลังโปร่งใส ตอนหยุดไม่เหลืออะไรบนจอ "
+                             "และตอนเสียงสดป้ายบอกคีย์ใช่ไหม")
 
 
 def _check_range(ctx: Context, ask: Ask) -> Outcome:
@@ -507,56 +522,198 @@ def _check_listening(ctx: Context, ask: Ask) -> Outcome:
                     result)
 
 
-def _check_queue(ctx: Context, ask: Ask) -> Outcome:
+def _without_demucs(ctx: Context) -> Outcome | None:
     probe = ctx.runner(
         [sys.executable, "-c", "import importlib.util, sys; "
          "sys.exit(importlib.util.find_spec('demucs') is None)"],
         timeout=60, env=ctx.environment())
-    if probe.exit_code != 0:
-        return Outcome(FAIL, "ยังไม่ได้ติดตั้ง demucs — รันเอง: "
-                             "pip install -e '.[ml]' (ดาวน์โหลดหลายร้อย MB)",
-                       "python -c \"import demucs\"", probe.exit_code,
-                       tail(probe.output))
-    folder = ctx.out_dir / "queue"
-    folder.mkdir(parents=True, exist_ok=True)
-    chosen = "" if ctx.auto else _ask_song(
-        ask, "ลากไฟล์เพลงสำหรับแยก 4 สเต็ม (Enter = ใช้เสียงสังเคราะห์)")
-    if chosen:
-        source = Path(os.path.expanduser(chosen))
-        if not source.is_file():
-            return Outcome(FAIL, f"ไม่พบไฟล์ {source}")
-    else:
-        source = folder / "doctor-sample.wav"
-        _sample_song(source)
+    if probe.exit_code == 0:
+        return None
+    return Outcome(FAIL, "ยังไม่ได้ติดตั้ง demucs — รันเอง: "
+                         "pip install -e '.[ml]' (ดาวน์โหลดหลายร้อย MB)",
+                   "python -c \"import demucs\"", probe.exit_code,
+                   tail(probe.output))
+
+
+def _separate(ctx: Context, source: Path) -> tuple[Outcome, str]:
+    """Queue `source` in the throwaway state and separate it with demucs.
+
+    Returns the outcome and the song's queue id ("" if it never got one).
+    """
     added = ctx.cli("queue", "add", str(source.resolve()), isolated=True)
     if added.exit_code != 0:
-        return _outcome(FAIL, "เพิ่มเพลงเข้าคิวไม่ได้", added)
+        return _outcome(FAIL, "เพิ่มเพลงเข้าคิวไม่ได้", added), ""
+    found = re.search(r".*\(([0-9a-f]+)\)", added.output)
+    song = found.group(1) if found else ""
     print("  กำลังแยกเสียง (ครั้งแรกจะดาวน์โหลดโมเดล) ...", flush=True)
     done = ctx.cli("queue", "run", timeout=3600, isolated=True, echo=True)
     listed = ctx.cli("queue", "list", isolated=True)
-    if done.exit_code != 0 or "[พร้อม]" not in listed.output:
-        return _outcome(FAIL, "แยก 4 สเต็มไม่สำเร็จ (ดูท้าย log)", done)
-    if ctx.auto:
-        return _outcome(PASS, "เพลงในคิวขึ้นสถานะพร้อม (ยังไม่ได้ฟัง)", done)
-    with _panel(ctx, "queue", demo=False) as (base, server, log):
+    mine = [line for line in listed.output.splitlines() if f"({song})" in line
+            ] if song else listed.output.splitlines()
+    if done.exit_code != 0 or not any("[พร้อม]" in line for line in mine):
+        return _outcome(FAIL, "แยก 4 สเต็มไม่สำเร็จ (ดูท้าย log)", done), song
+    return _outcome(PASS, "เพลงในคิวขึ้นสถานะพร้อม", done), song
+
+
+def _check_queue(ctx: Context, _ask: Ask) -> Outcome:
+    missing = _without_demucs(ctx)
+    if missing:
+        return missing
+    folder = ctx.out_dir / "queue"
+    folder.mkdir(parents=True, exist_ok=True)
+    source = folder / "doctor-sample.wav"
+    _sample_song(source)
+    return _separate(ctx, source)[0]
+
+
+def _clock(seconds: float) -> str:
+    return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
+
+
+def _check_own_song(ctx: Context, ask: Ask) -> Outcome:
+    missing = _without_demucs(ctx)
+    if missing:
+        return missing
+    chosen = _ask_song(ask, "ลากไฟล์เพลงของคุณเองที่มีเสียงร้องมาวาง (s = ข้าม)")
+    if chosen.lower() in ("", "s"):
+        return Outcome(SKIP, "ผู้ทดสอบขอข้าม")
+    source = Path(os.path.expanduser(chosen))
+    if not source.is_file():
+        return Outcome(FAIL, f"ไม่พบไฟล์ {source}")
+    length = _length(source)
+    started = time.monotonic()
+    separated, song = _separate(ctx, source)
+    if separated.status != PASS:
+        return separated
+    took = time.monotonic() - started
+    facts = f"แยกเพลงเสร็จใน {_clock(took)}"
+    if length:
+        facts = (f"แยกเพลงยาว {_clock(length)} เสร็จใน {_clock(took)} "
+                 f"({took / length:.1f} เท่าของความยาวเพลง)")
+    with _panel(ctx, "own-song", demo=False) as (base, server, log):
         reached = _fetch(base + "/", server)
         if reached != "200":
             return _panel_outcome(
-                FAIL, f"แยกเสียงสำเร็จ แต่เปิดแผงควบคุมไม่ได้: {reached}",
+                FAIL, f"{facts} แต่เปิดแผงควบคุมไม่ได้: {reached}",
                 base, log, demo=False)
-        if not _ready(ask, f"เปิด {base} กดคิวเพลง แล้วกดเล่น ลองตัดกลอง วน 4 ห้อง "
-                           "เสียงร้อง และปุ่ม - / + ปรับคีย์"):
-            return _outcome(SKIP, "แยกเสียงสำเร็จ แต่ผู้ทดสอบขอข้ามการฟัง", done)
-        return _confirm(ask, "เล่นได้ ปุ่มทำงาน ลูปลงที่หัวห้อง และคีย์เปลี่ยนจริงใช่ไหม",
-                        done)
+        rows = (_panel_state(base) or {}).get("queue") or []
+        key = next((r.get("key_label") for r in rows if r.get("id") == song), None)
+        facts += f" · คีย์ที่ตรวจได้: {key or 'ไม่ทราบ'}"
+        if not _ready(ask, f"เปิด {base} แล้วเล่นเพลงของคุณจากคิว ลองคาราโอเกะ / "
+                           "ร้องคู่ / ต้นฉบับ, ตัดกลอง, วน 4 ห้อง และปุ่ม - / + "
+                           f"(คีย์ที่ตรวจได้: {key or 'ไม่ทราบ'})"):
+            return replace(separated, status=SKIP,
+                           actual=f"{facts} · ผู้ทดสอบขอข้ามการฟัง")
+        verdict = _confirm(ask, "เสียงร้องเบาจนร้องทับได้ คีย์ตรงกับเพลง ปุ่มทำงาน "
+                                "ลูปลงที่หัวห้อง และคีย์เปลี่ยนจริงใช่ไหม")
+        return replace(separated, status=verdict.status,
+                       actual=f"{facts} · {verdict.actual}")
+
+
+def _length(source: Path) -> float:
+    try:
+        return float(audio_io.probe(source).duration_s or 0.0)
+    except Exception:  # separation will say what is wrong with the file
+        return 0.0
+
+
+#: Run in the throwaway state: a song that is ready to play without demucs.
+_ADD_READY_SONG = """
+import sys
+from karaokelive.setlist import Setlist
+stems = dict(zip(("vocals", "drums", "bass", "other"), sys.argv[1:5]))
+queue = Setlist()
+item = queue.add(stems["vocals"], title="doctor-unplug")
+queue.set_status(item.id, "ready", stems=stems, bpm=120.0, key="A", mode="minor")
+"""
+
+
+def _unplug_stems(folder: Path, seconds: float = 90.0) -> list[str]:
+    """Four long, quiet synthetic stems, so there is time to pull the cable."""
+    folder.mkdir(parents=True, exist_ok=True)
+    beat = (np.arange(int(_SR * seconds)) % (_SR // 2)) / _SR
+    paths = []
+    for name, freq, decay in (("vocals", 440.0, 0.4), ("drums", 90.0, 0.05),
+                              ("bass", 110.0, 0.3), ("other", 261.63, 1.0)):
+        tone = 0.08 * np.sin(2 * np.pi * freq * np.arange(len(beat)) / _SR)
+        mono = (tone * np.exp(-beat / decay)).astype(np.float32)
+        paths.append(str((folder / f"{name}.wav").resolve()))
+        audio_io.save(paths[-1], np.stack([mono, mono], axis=1), _SR, bits=16)
+    return paths
+
+
+def _after_unplugging(base: str, wait_s: float = 2.0) -> tuple[str, bool]:
+    """What the panel says now, and whether it is stuck without saying so."""
+    before = _panel_state(base)
+    time.sleep(wait_s)
+    after = _panel_state(base)
+    if before is None or after is None:
+        return "แผงไม่ตอบ", True
+    error, playing = after.get("error"), after.get("now_playing")
+    if error:
+        return f"แผงแจ้ง: {error}", False
+    if not playing:
+        return "แผงหยุดเล่นโดยไม่มีข้อความ", False
+    first = (before.get("now_playing") or {}).get("position_s")
+    if playing.get("position_s") == first:
+        return "แผงยังบอกว่ากำลังเล่น แต่ตำแหน่งไม่ขยับและไม่มีข้อความ", True
+    return "แผงเล่นต่อ (ตำแหน่งยังขยับ) ไม่มีข้อความ", False
+
+
+def _check_unplug(ctx: Context, ask: Ask) -> Outcome:
+    skipped = _mac_only(ctx)
+    if skipped:
+        return skipped
+    if not _ready(ask, "เสียบอุปกรณ์เสียงที่ถอดได้ (อินเทอร์เฟซ ลำโพง USB หรือหูฟัง) "
+                       "แล้วตั้งเป็นเสียงออกของระบบ"):
+        return Outcome(SKIP, "ผู้ทดสอบขอข้าม")
+    folder = ctx.out_dir / "unplug"
+    try:
+        return _unplug(ctx, ask, _unplug_stems(folder))
+    finally:  # tens of megabytes nobody needs in a report folder
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def _unplug(ctx: Context, ask: Ask, stems: list[str]) -> Outcome:
+    added = ctx.runner([sys.executable, "-c", _ADD_READY_SONG, *stems],
+                       timeout=60, env=ctx.environment(isolated=True))
+    if added.exit_code != 0:
+        return _outcome(FAIL, "สร้างเพลงทดสอบไม่ได้ (ดูท้าย log)", added)
+    with _panel(ctx, "unplug", demo=False) as (base, server, log):
+        reached = _fetch(base + "/", server)
+        if reached != "200":
+            return _panel_outcome(FAIL, f"เปิดแผงควบคุมไม่ได้: {reached}",
+                                  base, log, demo=False)
+        if not _ready(ask, f"เปิด {base} แล้วกดเล่นเพลง doctor-unplug (ยาว 90 วินาที) "
+                           "จนได้ยินเสียง"):
+            return Outcome(SKIP, "ผู้ทดสอบขอข้าม")
+        state = _panel_state(base) or {}
+        if not state.get("now_playing"):
+            return _panel_outcome(
+                FAIL, f"เพลงทดสอบไม่ได้กำลังเล่น: {state.get('error') or 'ไม่มีข้อความ'}",
+                base, log, demo=False)
+        if not _ready(ask, "ถอดอุปกรณ์ขณะเพลงเล่นอยู่ รอ 5 วินาที"):
+            return Outcome(SKIP, "ผู้ทดสอบขอข้าม")
+        seen, stuck = _after_unplugging(base)
+        print(f"  {seen}", flush=True)
+        if not _ready(ask, "เสียบกลับ แล้วในแผงกดหยุด (ถ้ายังเล่นอยู่) และเล่นใหม่"):
+            return _panel_outcome(SKIP, f"{seen} · ผู้ทดสอบขอข้าม",
+                                  base, log, demo=False)
+        verdict = _confirm(ask, "ตอนถอดแผงบอกเป็นภาษาไทย (หรือเสียงย้ายไปอุปกรณ์อื่นเอง) "
+                                "และเสียบกลับแล้วเล่นใหม่ได้ยินใช่ไหม")
+        if "Traceback" in log.read_text(encoding="utf-8", errors="replace"):
+            return _panel_outcome(FAIL, f"{seen} · แผงพิมพ์ traceback · "
+                                        f"{verdict.actual}", base, log, demo=False)
+        return _panel_outcome(FAIL if stuck else verdict.status,
+                              f"{seen} · {verdict.actual}", base, log, demo=False)
 
 
 def _check_hardware(ctx: Context, ask: Ask) -> Outcome:
     skipped = _mac_only(ctx)
     if skipped:
         return skipped
-    if not _ready(ask, "เปิด karaokelive ui อีกหน้าต่าง แล้วระหว่างเล่น: ถอดอินเทอร์เฟซ, "
-                       "สลับเสียงออกของระบบ, และปล่อยรัน 10 นาที (เครื่องยนต์ demucs "
+    if not _ready(ask, "เปิด karaokelive ui อีกหน้าต่าง แล้วระหว่างเล่น: "
+                       "สลับเสียงออกของระบบ และปล่อยรัน 10 นาที (เครื่องยนต์ demucs "
                        "ถ้าติดตั้ง)"):
         return Outcome(SKIP, "ผู้ทดสอบขอข้าม")
     return _confirm(ask, "แผงขึ้นข้อความภาษาไทย (ไม่มี traceback) เริ่มใหม่ได้ "
@@ -586,10 +743,16 @@ CHECKS: tuple[Check, ...] = (
     Check("listening", "ฟังเทียบวิธีเลื่อนคีย์",
           "เลือกได้ว่า hybrid หรือ resample ฟังดีกว่า", _check_listening,
           interactive=True),
-    Check("queue", "แยก 4 สเต็มจนเล่นได้", "เพลงในคิวขึ้นพร้อม เล่นและปรับได้",
+    Check("queue", "แยก 4 สเต็ม (เสียงสังเคราะห์)", "เพลงในคิวขึ้นพร้อม",
           _check_queue, needs_ml=True),
-    Check("hardware", "กรณีที่เกิดเฉพาะกับฮาร์ดแวร์",
-          "ถอดสาย/สลับอุปกรณ์แล้วไม่พัง รันนานแล้วเสียงไม่เหลื่อม",
+    Check("own-song", "demucs กับเพลงของคุณ",
+          "แยกได้ ร้องทับได้ คีย์ตรง ปุ่มทำงาน", _check_own_song,
+          interactive=True, needs_ml=True),
+    Check("unplug", "ถอดอุปกรณ์เสียงระหว่างเล่น",
+          "แผงบอกเป็นภาษาไทยหรือย้ายอุปกรณ์เอง ไม่มี traceback เสียบกลับแล้วเล่นได้",
+          _check_unplug, interactive=True),
+    Check("hardware", "สลับอุปกรณ์และรันนาน",
+          "สลับอุปกรณ์แล้วไม่พัง รันนานแล้วเสียงไม่เหลื่อม",
           _check_hardware, interactive=True),
 )
 
