@@ -2,1300 +2,1657 @@
 <html lang="th">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>karaoke-live — แผงควบคุม</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#27242e">
+<title>karaoke-live</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23f4e04a' stroke-width='8'/%3E%3C/svg%3E">
 <style>
+@font-face{font-family:Anuphan;font-style:normal;font-weight:100 700;font-display:swap;src:url(/fonts/anuphan-thai.woff2) format("woff2");unicode-range:U+02D7,U+0303,U+0331,U+0E01-0E5B,U+200C-200D,U+25CC}
+@font-face{font-family:Anuphan;font-style:normal;font-weight:100 700;font-display:swap;src:url(/fonts/anuphan-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 :root{
-  --bg:#0F172A; --fg:#F8FAFC; --card:#1B2336; --muted:#272F42;
-  --muted-fg:#D7E0EC; --border:#475569; --accent:#22C55E;
-  --on-accent:#0F172A; --danger:#F87171; --warn:#FBBF24;
-  --radius:14px; --focus:#7DD3FC;
-  --chip:rgba(34,197,94,.12);
-  --teal:#2DD4BF; --teal-70:rgba(45,212,191,.7);
-  --fg-70:rgba(248,250,252,.7);
-  --ease:cubic-bezier(.2,.7,.3,1);
+  --floor:#1d1b22; --board:#27242e; --raise:#332f3c; --edge:#4a4556; --line:#827b92;
+  --ink:#f6f3ec; --ink2:#c4bdd0; --cream:#efeae0; --pen:#1a1410;
+  --yellow:#f4e04a; --blue:#8fd0ff; --coral:#ff8d80; --ok:#8df0a8;
+  --stop:#cf2a2a; --stop-edge:#ff8f8f; --alarm:#3b2529;
+  color-scheme:dark;
 }
-*{box-sizing:border-box}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none !important}
 html,body{height:100%}
-body{
-  margin:0; background:var(--bg); color:var(--fg);
-  font-family:system-ui,-apple-system,"Segoe UI","Noto Sans Thai",sans-serif;
-  font-size:16px; line-height:1.5;
-  display:flex; flex-direction:column; height:100vh; overflow:hidden;
+body{background:var(--floor);color:var(--ink);font:16px/1.45 Anuphan,"Noto Sans Thai",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden;height:100vh;height:100dvh;caret-color:var(--yellow);scrollbar-color:var(--edge) transparent;-webkit-tap-highlight-color:transparent}
+::selection{background:var(--yellow);color:var(--pen)}
+button,input,select{font:inherit;color:inherit}
+button{min-height:48px;min-width:48px;border-radius:12px;border:1px solid var(--edge);background:var(--raise);padding:0 16px;display:inline-flex;align-items:center;justify-content:center;gap:10px;font-weight:700;cursor:pointer;white-space:nowrap;touch-action:manipulation;transition:background-color .16s ease,border-color .16s ease,color .16s ease}
+button:hover:not(:disabled){border-color:var(--ink2)}
+button:active:not(:disabled){transform:translateY(1px)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--yellow);outline-offset:3px}
+svg.i{width:22px;height:22px;flex:none}
+.icon{padding:0;width:48px}
+kbd{font:500 12px/20px Anuphan,sans-serif;color:var(--ink2);border:1px solid var(--edge);border-radius:6px;padding:0 7px;display:inline-block;min-width:22px;text-align:center}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--floor);border-radius:10px;padding:10px 12px;user-select:all}
+code{overflow-wrap:anywhere;user-select:all}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+header{height:72px;flex:none;background:var(--board);border-bottom:1px solid var(--edge);display:flex;align-items:center;gap:16px;padding:0 24px;padding-top:env(safe-area-inset-top)}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand i{width:26px;height:26px;border-radius:50%;border:7px solid var(--yellow);flex:none}
+.brand b{font-size:20px;display:block;line-height:1.2;white-space:nowrap}
+.brand small{display:block;font-size:12px;font-weight:700;color:var(--blue);line-height:1.3}
+.source{display:flex;background:var(--floor);border-radius:14px;padding:4px;gap:4px;margin-left:12px}
+.source button,.tabs button{border-color:transparent;background:transparent;min-height:44px;color:var(--ink2)}
+.source button[aria-pressed=true],.tabs button[aria-pressed=true]{background:var(--cream);color:var(--pen)}
+.onair{width:10px;height:10px;border-radius:50%;background:var(--yellow);box-shadow:0 0 0 2px var(--pen);flex:none}
+.sp{flex:1}
+.panic{background:var(--stop);border-color:var(--stop-edge);color:#fff;font-size:20px;padding:0 28px;min-height:52px}
+.panic:hover:not(:disabled){border-color:#fff}
+#btnAddTop{display:none}
+
+#banner{flex:none;margin:12px 24px 0;background:var(--alarm);border:1px solid var(--coral);border-radius:14px;padding:8px 8px 8px 16px;display:grid;grid-template-columns:auto 1fr auto auto;gap:6px 12px;align-items:center}
+#banner>svg{color:var(--coral)}
+#banner p{font-weight:700;min-width:0;overflow-wrap:anywhere}
+#banner button{min-height:44px;min-width:44px;background:transparent}
+#banner pre{grid-column:1/-1;margin-right:8px;max-height:24vh;overflow:auto}
+
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 336px;grid-template-rows:minmax(0,1fr);gap:24px;padding:18px 24px}
+.view{min-height:0;display:flex;flex-direction:column;gap:12px;min-width:0}
+
+/* the setlist as one line of stations */
+#line{list-style:none;display:flex;flex-direction:column;gap:8px;overflow-y:auto;min-height:0;flex:1;padding:4px 6px 6px 4px;margin:-4px -6px -6px -4px}
+#line>li{display:grid;grid-template-columns:48px minmax(0,1fr);gap:12px;position:relative;flex:none}
+#line>li::before{content:"";position:absolute;left:21px;top:-8px;bottom:0;width:6px;background:var(--line)}
+#line>li:first-child::before{top:28px;border-radius:3px 3px 0 0}
+#line>li:last-child::before{bottom:auto;height:36px;border-radius:0 0 3px 3px}
+#line>li:first-child:last-child::before{display:none}
+.dot{width:24px;height:24px;border-radius:50%;background:var(--floor);border:5px solid var(--ink2);margin:19px 0 0 12px;position:relative;z-index:1}
+li.next .dot{border:7px solid var(--cream)}
+li.busy .dot{border-color:var(--blue)}
+li.wait .dot{border-color:var(--line);border-width:4px}
+li.bad .dot{border-color:var(--coral)}
+li.now .dot{width:40px;height:40px;margin:26px 0 0 4px;border:6px solid var(--cream)}
+li.now.playing .dot{border:12px solid var(--yellow)}
+li.wrap{min-height:24px}
+li.wrap span{grid-column:2;font-size:13px;font-weight:700;color:var(--ink2);align-self:center}
+#line>li.wrap::before{bottom:-8px}
+
+.station{background:var(--board);border:2px solid var(--cream);border-radius:18px;padding:12px 20px 16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.playing .station,.station.on{border-color:var(--yellow)}
+.title{display:flex;align-items:center;gap:12px;min-width:0}
+h1{font-size:28px;line-height:1.35;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;padding-top:2px}
+.tag{font-size:13px;font-weight:700;background:var(--cream);color:var(--pen);border-radius:999px;padding:2px 12px;white-space:nowrap}
+.playing .tag,.station.on .tag{background:var(--yellow)}
+.title .more{margin-left:auto;background:transparent;flex:none}
+.sign{display:grid;grid-template-columns:auto auto auto auto minmax(0,1fr);align-items:center;column-gap:16px;background:var(--floor);border-radius:14px;padding:4px 20px;min-height:100px}
+.from{grid-column:1;font-size:26px;color:var(--ink2);font-weight:500;white-space:nowrap}
+.sign>svg.i{grid-column:2;width:34px;height:34px;color:var(--cream)}
+.playing .sign>svg.i{color:var(--yellow)}
+.to{grid-column:3;font-size:72px;line-height:1.25;font-weight:700;white-space:nowrap;color:var(--cream)}
+.playing .to,.station.on .to{color:var(--yellow)}
+.to.unknown{font-size:48px;color:var(--ink2)}
+.chip{grid-column:4;border:2px solid var(--ink2);border-radius:8px;font-weight:700;padding:0 10px;font-size:18px;white-space:nowrap}
+.fit{grid-column:5;justify-self:end;text-align:right;line-height:1.35;min-width:0}
+.fit b{display:block;color:var(--ink2)}
+.fit small{display:block;color:var(--ink2);font-size:14px;font-weight:500}
+.fit.ok b{color:var(--ok)}
+.fit.warn b,.fit.bad b{color:var(--coral)}
+.fit.busy b{color:var(--blue)}
+.fit button{margin-top:6px;min-height:44px;font-size:14px}
+
+.keys{display:flex;gap:10px;align-items:center}
+.step{width:76px;height:52px;padding:0;flex:none}
+.step svg.i{width:28px;height:28px}
+.shift{min-width:150px;text-align:center;font-size:18px;font-weight:700;color:var(--yellow);white-space:nowrap}
+.auto[aria-pressed=true]{background:var(--yellow);color:var(--pen);border-color:var(--yellow)}
+.hint{color:var(--ink2);font-size:13px;margin-left:auto;display:flex;gap:6px;align-items:center;white-space:nowrap}
+
+.progress{display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums;color:var(--ink2);font-size:14px}
+.bar{flex:1;height:10px;border-radius:5px;background:var(--raise);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--cream);transition:width .25s linear}
+.playing .progress .bar i{background:var(--yellow)}
+
+.deck{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:14px;align-items:stretch}
+.go{background:var(--cream);color:var(--pen);border-color:var(--cream);min-height:68px;font-size:21px;padding:0 22px;min-width:164px}
+.go:hover:not(:disabled){border-color:#fff;background:#fff}
+.go kbd{color:#4c4350;border-color:#8d8478}
+.vocal{display:flex;flex-direction:column;justify-content:center;min-width:0}
+.vocal label{display:flex;justify-content:space-between;gap:8px;font-weight:700;font-size:15px;white-space:nowrap}
+.vocal output{color:var(--yellow);font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:44px;background:transparent;cursor:pointer;border-radius:8px;touch-action:none}
+input[type=range]:disabled{opacity:.45;cursor:default}
+input[type=range]::-webkit-slider-runnable-track{height:12px;border-radius:6px;border:1px solid var(--line);background:linear-gradient(90deg,var(--yellow) var(--v,0%),var(--floor) var(--v,0%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;border-radius:50%;background:var(--cream);border:6px solid var(--yellow);margin-top:-10px;box-shadow:0 0 0 2px var(--pen)}
+input[type=range]::-moz-range-track{height:12px;border-radius:6px;border:1px solid var(--line);background:var(--floor)}
+input[type=range]::-moz-range-progress{height:12px;border-radius:6px;background:var(--yellow)}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--cream);border:6px solid var(--yellow)}
+.ends{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:-4px}
+.ends button{min-height:44px;min-width:0;padding:0 4px;background:transparent;border-color:transparent;font-size:13px;font-weight:500;color:var(--ink2)}
+.ends button:first-child{justify-content:flex-start}
+.ends button:last-child{justify-content:flex-end}
+.ends button[aria-pressed=true]{color:var(--yellow);font-weight:700}
+.toggle{min-height:68px;flex-direction:column;gap:2px;font-size:14px;min-width:90px;padding:0 10px}
+.toggle[aria-pressed=true]{background:var(--yellow);color:var(--pen);border-color:var(--yellow)}
+.toggle small{font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+.note{font-size:13px;color:var(--ink2)}
+
+/* other stations */
+.row{background:var(--board);border:1px solid transparent;border-radius:14px;min-height:62px;padding:6px 8px 6px 18px;display:flex;align-items:center;gap:10px;min-width:0}
+li.next .row{border-color:var(--cream)}
+.row .n{flex:1;min-width:0}
+.row b{display:block;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta{display:flex;gap:10px;align-items:center;color:var(--ink2);font-size:14px;white-space:nowrap;overflow:hidden;min-width:0}
+.meta>span{overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;min-width:0}
+.meta .nexttag{background:var(--cream);color:var(--pen);font-weight:700;border-radius:999px;padding:0 9px;font-size:12px;flex:none}
+.meta .working{color:var(--blue);font-weight:700;flex:none}
+.meta .failed{color:var(--coral);font-weight:700}
+.meta svg.i{width:18px;height:18px;color:var(--coral)}
+.meta .mini{width:130px;height:6px;border-radius:3px;background:var(--floor);overflow:hidden;flex:0 1 130px}
+.meta .mini i{display:block;height:100%;background:var(--blue);transition:width .25s linear}
+.row .more{background:transparent;flex:none}
+
+.empty{background:var(--board);border:2px dashed var(--line);border-radius:18px;padding:24px 28px;display:flex;flex-direction:column;gap:16px;max-width:720px;overflow-y:auto}
+.empty ol{padding-left:22px;display:flex;flex-direction:column;gap:6px;color:var(--ink2)}
+.empty ol b{color:var(--ink)}
+#idle{flex:none;max-width:none}
+.loading{color:var(--ink2);padding:24px}
+
+aside{display:flex;flex-direction:column;gap:12px;min-height:0;overflow-y:auto}
+.panel{background:var(--board);border-radius:16px;padding:14px 16px;flex:none}
+h2{font-size:15px;margin-bottom:8px}
+.add{display:flex;gap:8px}
+input[type=text]{flex:1;min-width:0;height:48px;border-radius:12px;border:1px solid var(--line);background:var(--floor);padding:0 12px}
+input[type=text]::placeholder{color:var(--ink2);opacity:1}
+.wide{width:100%}
+.add+.wide{margin-top:8px}
+.lanes{font-size:13px;color:var(--ink2)}
+.lane{position:relative;height:12px;border-radius:6px;background:var(--floor);overflow:hidden;margin-top:2px}
+.lane i{position:absolute;top:0;bottom:0;border-radius:6px;background:var(--cream)}
+.lane.song i{background:var(--yellow)}
+.lane.song i.out{background:var(--coral);border-radius:0}
+.lanes p{display:flex;justify-content:space-between;gap:8px;margin-bottom:2px}
+.meterline{display:grid;grid-template-columns:34px 1fr 52px;gap:8px;align-items:center;font-size:13px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.meterline+.meterline{margin-top:6px}
+.meterline span:last-child{text-align:right}
+.meter{height:12px;border-radius:6px;background:var(--floor);overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .2s linear}
+.meter i.hot{background:var(--yellow)}
+#limiter{font-size:13px;color:var(--ink2);margin-top:6px}
+#limiter.active{color:var(--yellow);font-weight:700}
+dl.facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:14px;color:var(--ink2)}
+dl.facts dd{color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+dl.shortcuts{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:14px;color:var(--ink2)}
+#devicePanel button{margin-top:8px;width:100%;min-height:44px}
+#overlayLink{display:inline-flex;align-items:center;min-height:44px;overflow-wrap:anywhere}
+
+/* live sound */
+#viewLive{overflow-y:auto}
+.live{flex:none;gap:12px}
+.live .sign{grid-template-columns:auto auto minmax(0,1fr);min-height:128px}
+.live .to{grid-column:1}
+.live .chip{grid-column:2}
+.live .fit{grid-column:3}
+.readout{display:flex;flex-wrap:wrap;gap:6px 22px;color:var(--ink2);font-size:15px;font-variant-numeric:tabular-nums}
+.readout b{color:var(--ink);font-weight:700;margin-left:6px}
+.live .deck{grid-template-columns:auto minmax(0,1fr)}
+.problem{background:var(--floor);border-radius:14px;padding:14px 20px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 14px;align-items:center;min-height:128px;align-content:center}
+.problem>svg.i{width:34px;height:34px;color:var(--coral);grid-row:span 2}
+.problem h2{font-size:19px;grid-column:2;margin:0}
+.problem p{color:var(--ink2);grid-column:2}
+.problem button{grid-column:3;grid-row:1/span 2}
+.problem details{grid-column:1/-1}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;font-weight:700;color:var(--ink2);border-radius:8px}
+
+.tabs{display:none}
+
+dialog{color:var(--ink);background:var(--board);border:0;padding:0}
+dialog::backdrop{background:rgba(9,8,12,.72)}
+dialog.sheet{position:fixed;inset:0 0 0 auto;width:min(460px,100%);height:100%;max-height:100%;max-width:100%;margin:0 0 0 auto;border-left:1px solid var(--edge)}
+dialog.sheet[open]{display:flex;flex-direction:column;animation:slide .2s ease-out}
+@keyframes slide{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}
+.sheethead{display:flex;align-items:center;gap:10px;padding:12px 16px 12px 20px;border-bottom:1px solid var(--edge);flex:none}
+.sheethead h2{font-size:20px;margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.5}
+.sheethead .panic{font-size:16px;padding:0 16px;min-height:48px}
+.sheetbody{overflow-y:auto;padding:16px 20px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:18px;min-height:0}
+.block{display:flex;flex-direction:column;gap:8px;flex:none}
+.block h3{font-size:16px}
+.block p{color:var(--ink2);font-size:14px}
+.block label{font-weight:700;font-size:14px}
+select{height:48px;border-radius:12px;border:1px solid var(--line);background:var(--floor);padding:0 12px;width:100%}
+.choices{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.choices button{padding:0 8px;white-space:normal;line-height:1.25}
+.choices button[aria-pressed=true]{background:var(--cream);color:var(--pen);border-color:var(--cream)}
+.scenes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.scenes button{white-space:normal;line-height:1.25;padding:4px 10px}
+.scenes button[aria-pressed=true]{background:var(--cream);color:var(--pen);border-color:var(--cream)}
+.block .warnline{color:var(--coral);font-weight:700}
+#songSheet .keys{flex-wrap:wrap}
+#songSheet .shift{min-width:0;flex:1}
+#songSheet .auto{flex:1 0 100%}
+.bigkey{font-size:30px;font-weight:700;color:var(--ink) !important;line-height:1.4}
+.danger{color:var(--coral);border-color:var(--coral);background:transparent;flex:none}
+.danger.armed{background:var(--stop);border-color:var(--stop-edge);color:#fff}
+.sheetbody>.go,.sheetbody>.wide{flex:none}
+#songDetails dt{color:var(--ink2);font-size:13px;margin-top:8px}
+a{color:var(--yellow);text-underline-offset:3px}
+
+@media (min-width:900px) and (max-width:1150px){
+  main{grid-template-columns:minmax(0,1fr) 288px;gap:16px;padding:14px 16px}
+  .sign{grid-template-columns:auto auto auto minmax(0,1fr);padding:6px 16px}
+  .sign .chip{justify-self:start}
+  .fit{grid-column:1/-1;justify-self:start;text-align:left}
+  .to{font-size:60px}.from{font-size:20px}
+  .deck{grid-template-columns:auto minmax(0,1fr) minmax(0,1fr)}
+  .deck .vocal{grid-column:2/-1}
+  .deck .toggle{min-height:48px;flex-direction:row;gap:8px}
+  .deck .toggle:first-of-type{grid-column:2}
+  .hint{display:none}
+  .live .sign{grid-template-columns:auto auto minmax(0,1fr)}
+  .live .fit{grid-column:1/-1}
 }
-button,select,input{font:inherit}
-:focus-visible{outline:3px solid var(--focus); outline-offset:2px; border-radius:6px}
-header{
-  display:flex; align-items:center; justify-content:space-between;
-  gap:12px; padding:10px 20px; border-bottom:1px solid var(--border);
-  flex:none;
+
+@media (max-width:899px){
+  header{height:60px;padding:0 12px;padding-top:env(safe-area-inset-top);gap:8px}
+  .source,.hint,.go kbd{display:none}
+  .brand{gap:8px}.brand i{width:20px;height:20px;border-width:5px}
+  .brand b{font-size:16px}
+  #btnAddTop{display:inline-flex}
+  #btnSettings{padding:0;width:48px}#btnSettings span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .panic{padding:0 14px;min-height:48px;font-size:17px;gap:6px}
+  #banner{margin:8px 10px 0}
+  main{display:flex;flex-direction:column;gap:8px;padding:8px 10px 8px}
+  .view{flex:1}
+  aside{display:none}
+  body.live-view main{overflow-y:auto}
+  body.live-view .view{flex:none}
+  body.live-view aside{display:flex;flex:none;overflow:visible;gap:8px}
+  body.live-view #addPanel,body.live-view #rangePanel,body.live-view #keysPanel{display:none}
+  /* nothing to report while live sound cannot start: the card alone says why */
+  body.live-view.live-problem aside{display:none}
+  #devicePanel dl.facts{grid-template-columns:auto minmax(0,1fr) auto auto}
+  #devicePanel dd:nth-of-type(-n+2){grid-column:2/-1}
+  #line{gap:8px}
+  #line>li{display:block}
+  #line>li::before,.dot{display:none}
+  li.wrap{min-height:0}li.wrap span{display:block;padding:2px 4px}
+  .station{padding:8px 12px 12px;gap:8px}
+  h1{font-size:19px}
+  .tag{font-size:12px;padding:1px 9px}
+  .title .more{width:44px;min-width:44px;min-height:44px}
+  .sign{grid-template-columns:auto auto minmax(0,1fr);column-gap:8px;padding:6px 14px 8px;min-height:0}
+  .from{font-size:17px;grid-column:1;grid-row:1}
+  .sign>svg.i{width:20px;height:20px;grid-column:2;grid-row:1}
+  .sign .chip{grid-column:3;grid-row:1;justify-self:end;font-size:15px}
+  .to{font-size:54px;grid-column:1/-1;grid-row:2;line-height:1.22}
+  .to.unknown{font-size:34px}
+  .fit{grid-column:1/-1;grid-row:3;justify-self:start;text-align:left;font-size:15px}
+  .fit small{font-size:13px}
+  li.next .meta .was{display:none}
+  .step{width:56px}
+  .shift{min-width:0;flex:1;font-size:15px}
+  .shift .unit{display:none}
+  .auto{padding:0 12px;font-size:15px;gap:6px}
+  .deck{grid-template-columns:1fr 1fr;gap:8px}
+  .go{grid-column:1/-1;min-height:56px}
+  .vocal{grid-column:1/-1}
+  .toggle{min-height:48px;flex-direction:row;gap:8px}
+  .row{min-height:60px;padding-left:12px;gap:6px}
+  .row .more{width:44px;min-width:44px;padding:0}
+  .row button{padding:0 12px}
+  .meta{gap:8px;font-size:13px}
+  .meta .dur{display:none}
+  .meta .mini{flex-basis:70px}
+  .live .sign{grid-template-columns:auto minmax(0,1fr);min-height:0}
+  .live .to{grid-column:1;grid-row:1}
+  .live .chip{grid-column:2;grid-row:1;justify-self:end}
+  .live .fit{grid-column:1/-1;grid-row:2}
+  .live .deck{grid-template-columns:1fr}
+  .readout{font-size:14px;gap:2px 16px}
+  .problem{grid-template-columns:auto minmax(0,1fr);padding:12px 14px;min-height:0}
+  .problem button{grid-column:1/-1;grid-row:auto;margin-top:8px}
+  .problem>svg.i{width:26px;height:26px}
+  .panel{padding:10px 14px}
+  #devicePanel h2,#meterPanel h2{display:none}
+  .empty{padding:18px 16px;gap:12px;min-height:0}
+  .tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));flex:none;background:var(--board);border-top:1px solid var(--edge)}
+  .tabs button{border-color:var(--edge)}
+  dialog.sheet{inset:auto 0 0 0;width:100%;height:auto;max-height:92%;margin:auto 0 0;border-left:0;border-top:1px solid var(--edge);border-radius:18px 18px 0 0}
+  @keyframes slide{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
 }
-.brand{display:flex; align-items:center; gap:10px; font-weight:700; font-size:1.15rem}
-.brand svg{flex:none; color:var(--accent)}
-.pill{
-  display:inline-flex; align-items:center; gap:8px;
-  padding:6px 14px; border-radius:999px; font-weight:600; font-size:.95rem;
-  background:var(--muted); color:var(--fg); border:1px solid var(--border);
-  min-height:36px; transition:background .18s var(--ease),color .18s var(--ease),border-color .18s var(--ease);
+@media (max-width:380px){
+  .brand b{display:none}.brand small{font-size:11px}
+  .auto svg.i{display:none}
 }
-.pill .dot{width:10px;height:10px;border-radius:50%;background:var(--muted-fg); flex:none}
-.pill .wave{display:none; color:var(--accent); flex:none}
-.pill.ready .dot{background:#94A3B8}
-.pill.playing{background:var(--muted); color:var(--fg); border-color:var(--accent)}
-.pill.playing .dot{background:#22C55E; animation:pulse-dot 1.6s ease-in-out infinite}
-.pill.playing .wave{display:inline-flex}
-.pill.error{background:#3B1420; color:#FECACA; border-color:var(--danger)}
-.pill.error .dot{background:var(--danger)}
-@keyframes pulse-dot{
-  0%,100%{transform:scale(1); opacity:1}
-  50%{transform:scale(1.4); opacity:.6}
+/* a tall phone has room to show a long song name whole */
+@media (max-width:899px) and (min-height:760px){
+  .station h1,#songSheet .sheethead h2{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.4}
 }
-.status-group{display:flex; align-items:center; gap:10px}
-.demo-badge{
-  display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px;
-  font-size:.8rem; font-weight:700; white-space:nowrap;
-  color:var(--accent); border:1px solid var(--accent); min-height:36px;
-}
-.demo-badge svg{flex:none}
-.demo-badge[hidden]{display:none}
-main{
-  flex:1; min-height:0; overflow:hidden;
-  display:grid; gap:12px; padding:12px 20px;
-  grid-template-columns:1.1fr 1fr 1fr; align-content:stretch;
-  max-width:1400px; width:100%; margin:0 auto;
-}
-.card{
-  background:var(--card); border:1px solid var(--border);
-  border-radius:var(--radius); padding:14px 16px;
-  backdrop-filter:blur(12px);
-  display:flex; flex-direction:column; min-height:0;
-}
-.card-head{display:flex; align-items:center; gap:12px; margin-bottom:12px}
-.icon-chip{
-  width:32px; height:32px; border-radius:8px; flex:none;
-  display:inline-flex; align-items:center; justify-content:center;
-  background:var(--chip); color:var(--accent);
-}
-.icon-chip svg{width:24px; height:24px}
-.card-head h2{margin:0; font-size:1rem; font-weight:600; color:var(--fg); line-height:1.35}
-.card-head h2 .en{display:block; font-size:.72rem; font-weight:400; color:var(--fg-70)}
-.field{margin-bottom:12px}
-.field:last-child{margin-bottom:0}
-.field-head{display:flex; align-items:center; gap:8px; margin-bottom:6px}
-.field-head svg{flex:none; color:var(--muted-fg)}
-.field-head label{margin:0; font-weight:600}
-label{display:block; margin-bottom:6px; font-weight:600}
-.hint{font-size:.85rem; color:var(--fg-70); margin-top:4px; min-height:1.2em}
-select{
-  width:100%; background:var(--bg); color:var(--fg);
-  border:1px solid var(--border); border-radius:10px;
-  padding:10px 12px; min-height:44px; cursor:pointer;
-  transition:border-color .18s var(--ease),background .18s var(--ease);
-}
-select:hover{border-color:var(--muted-fg)}
-select:disabled{opacity:.55; cursor:not-allowed}
-.seg{display:flex; gap:8px}
-.seg button{
-  flex:1; min-height:44px; border-radius:10px; cursor:pointer;
-  border:1px solid var(--border); background:var(--bg); color:var(--fg);
-  font-weight:600; transition:background .18s var(--ease),border-color .18s var(--ease),transform .1s var(--ease);
-}
-.seg button:hover{border-color:var(--muted-fg)}
-.seg button:active{transform:scale(.98)}
-.seg button[aria-pressed="true"]{background:var(--accent); color:var(--on-accent); border-color:var(--accent)}
-.seg button:disabled{opacity:.55; cursor:not-allowed}
-.vocal-wrap{display:flex; align-items:center; gap:16px; min-width:0; max-width:100%}
-.ring{position:relative; width:132px; height:132px; flex:none}
-.ring svg{transform:rotate(-90deg)}
-.ring .pct{
-  position:absolute; inset:0; display:flex; flex-direction:column;
-  align-items:center; justify-content:center; line-height:1.2;
-  font-size:2rem; font-weight:700; font-variant-numeric:tabular-nums;
-}
-.ring-col{display:flex; flex-direction:column; align-items:center; gap:6px; flex:none; max-width:100%}
-.remain{font-size:.78rem; font-weight:600; color:var(--fg-70); white-space:nowrap; text-align:center;
-  font-variant-numeric:tabular-nums; letter-spacing:.01em}
-.vocal-ctl{flex:1; min-width:0}
-input[type="range"]{width:100%; max-width:100%; min-height:44px; margin:0; accent-color:var(--accent); cursor:pointer}
-.sub-head{display:flex; align-items:center; gap:8px; margin:16px 0 12px; font-size:1rem; font-weight:600; color:var(--fg)}
-.sub-head svg{flex:none; color:var(--muted-fg)}
-.sub-head .en{font-size:.75rem; font-weight:400; color:var(--fg-70)}
-.meter-row{display:grid; grid-template-columns:20px 56px 1fr auto; align-items:center; gap:8px; margin-bottom:8px}
-.meter-row .micon{color:var(--muted-fg); display:inline-flex}
-.meter-row .name{font-weight:600}
-.meter-row .db{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.85rem; text-align:right; color:var(--fg); font-variant-numeric:tabular-nums; white-space:nowrap}
-.meter-row .db .unit{font-size:.75rem; color:var(--fg)}
-.bar{position:relative; height:18px; background:var(--bg); border:1px solid var(--border); border-radius:6px; overflow:hidden}
-.bar .fill{position:absolute; inset:0 auto 0 0; width:0%; background:linear-gradient(90deg,#22C55E,#A3E635 70%,#FBBF24 85%,#F87171); transition:width .12s linear}
-.bar .ticks{position:absolute; inset:0; pointer-events:none;
-  background:repeating-linear-gradient(90deg,transparent 0 calc(5.5556% - 1px),rgba(248,250,252,.30) calc(5.5556% - 1px) 5.5556%)}
-.bar .peak{position:absolute; top:0; bottom:0; width:3px; background:#fff; opacity:.9; transition:left .12s linear,opacity 1.5s ease}
-.meter-scale{display:flex; justify-content:space-between; font-size:.72rem; color:var(--fg-70); font-variant-numeric:tabular-nums; margin:0 0 4px 84px}
-.gr-row{display:flex; justify-content:flex-end; min-height:0; margin:0 0 4px}
-.gr-row:empty{display:none}
-.gr-chip{
-  display:inline-flex; align-items:center; padding:2px 10px; border-radius:999px;
-  font-size:.78rem; font-weight:700; white-space:nowrap; border:1px solid var(--border);
-  color:var(--muted-fg); flex:none; font-variant-numeric:tabular-nums;
-}
-.gr-chip[hidden]{display:none}
-.transport{display:flex; gap:10px; margin-top:6px}
-.btn{
-  flex:1; height:44px; min-height:44px; border-radius:12px; font-weight:700; font-size:1.05rem;
-  cursor:pointer; border:1px solid transparent;
-  display:inline-flex; align-items:center; justify-content:center; gap:8px;
-  transition:filter .18s var(--ease),background .18s var(--ease),transform .1s var(--ease),border-color .18s var(--ease);
-}
-.btn svg{flex:none}
-.btn:hover{filter:brightness(1.08)}
-.btn:active{transform:scale(.98)}
-.btn-start{background:var(--accent); color:var(--on-accent)}
-.btn-start:disabled{background:transparent; color:var(--muted-fg); border-color:var(--border); opacity:.7}
-.btn-stop{background:transparent; color:var(--danger); border-color:var(--danger)}
-.btn-stop:hover{background:rgba(248,113,113,.12)}
-/* the primary action follows the state: หยุด becomes the filled button while playing */
-.btn-stop:not(:disabled){background:var(--danger); color:#1B0B0B}
-.btn-stop:disabled{opacity:.5}
-.btn:disabled{opacity:.45; cursor:not-allowed; filter:none}
-.latency{display:flex; align-items:center; gap:8px; margin-top:10px; color:var(--fg); font-size:.9rem; font-variant-numeric:tabular-nums}
-.latency svg{flex:none; color:var(--muted-fg)}
-.latency .en{color:var(--muted-fg)}
-/* panic: red outline, next to the queue button */
-.panic-btn{
-  display:inline-flex; align-items:center; gap:8px;
-  padding:6px 14px; border-radius:999px; font-weight:700; font-size:.95rem;
-  background:transparent; color:var(--danger); border:1px solid var(--danger);
-  min-height:44px; cursor:pointer;
-  transition:background .18s var(--ease),filter .18s var(--ease);
-}
-.panic-btn:hover{background:rgba(248,113,113,.12)}
-.panic-btn svg{flex:none}
-/* play-along row: two toggles + vocal slider, compact to keep 1280x800 flat */
-.sub-head.slim{margin:10px 0 8px}
-.play-with{display:flex; gap:8px}
-.play-with .tgl{
-  flex:1; min-height:44px; border-radius:10px; cursor:pointer;
-  border:1px solid var(--border); background:var(--bg); color:var(--fg);
-  font-weight:700; font-size:.95rem;
-  display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:6px 8px;
-  transition:background .18s var(--ease),border-color .18s var(--ease),transform .1s var(--ease);
-}
-.play-with .tgl:hover{border-color:var(--muted-fg)}
-.play-with .tgl:active{transform:scale(.98)}
-.play-with .tgl svg{flex:none}
-.play-with .tgl[aria-pressed="true"]{background:var(--accent); color:var(--on-accent); border-color:var(--accent)}
-.play-with .tgl:disabled{opacity:.32; cursor:not-allowed; filter:grayscale(.55)}
-.play-with .tgl:disabled:hover{border-color:var(--border)}
-.stem-vocal-row input:disabled{opacity:.35; cursor:not-allowed; filter:grayscale(.55)}
-#stemHint{margin:-2px 0 8px; color:var(--warn)}
-.loop-range{
-  font-size:.8rem; color:var(--fg-70); text-align:center;
-  font-variant-numeric:tabular-nums; min-height:0; margin-top:2px;
-}
-.loop-range:empty{display:none}
-.loop-range.show{min-height:1.25em}
-.stem-vocal-row{display:flex; align-items:center; gap:10px; margin-top:6px}
-.stem-vocal-row label{margin:0; font-weight:600; white-space:nowrap}
-.stem-vocal-row input{flex:1; min-width:0}
-.stem-vocal-row input:disabled{opacity:.55; cursor:not-allowed}
-.stem-val{font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap}
-.play-hint{font-size:.85rem; color:var(--fg-70); margin-top:2px}
-.key-big{font-size:2.75rem; font-weight:800; line-height:1.1; margin:4px 0 2px}
-.key-big.empty{color:var(--muted-fg); font-size:1.5rem; font-weight:600}
-.key-sub{color:var(--fg-70); margin-bottom:10px}
-.key-meta{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px}
-.key-meta:empty{display:none}
-.meta-cell{
-  margin:0; background:var(--muted); border:1px solid var(--border);
-  border-radius:10px; padding:8px 12px;
-  display:flex; flex-direction:column; gap:2px; min-width:0;
-}
-.meta-cell[hidden]{display:none}
-.meta-label{font-size:.75rem; color:var(--fg-70); font-weight:600}
-.meta-val{font-weight:700; font-size:1.05rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-.camelot{
-  display:inline-block; font-weight:600; font-size:1.2rem; align-self:flex-start;
-  font-family:ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:.02em;
-  border:2px solid var(--accent); color:var(--accent);
-  border-radius:10px; padding:2px 14px;
-}
-.chroma{margin:2px 0 8px}
-.chroma[hidden]{display:none}
-.chroma-bars{display:grid; grid-template-columns:repeat(12,1fr); gap:3px; align-items:end; height:56px}
-.chroma-bars .cb{background:linear-gradient(180deg,var(--teal-70) 0%,rgba(45,212,191,.45) 100%); border-radius:2px; min-height:2px; opacity:.9}
-.chroma-bars .cb.low{background:var(--border); opacity:.7}
-.chroma-bars .cb.hl{background:linear-gradient(180deg,var(--teal) 0%,rgba(45,212,191,.55) 100%); opacity:1; box-shadow:0 0 0 1px rgba(45,212,191,.55)}
-.chroma-labels{display:grid; grid-template-columns:repeat(12,1fr); gap:3px; margin-top:3px}
-.chroma-labels span{font-size:.72rem; text-align:center; color:var(--fg-70); font-variant-numeric:tabular-nums}
-.triad-legend{font-size:.72rem; color:var(--fg-70); margin:0 0 12px}
-.conf-head{display:flex; align-items:center; gap:8px; font-size:.85rem; color:var(--fg-70); font-weight:600; margin-bottom:6px}
-.conf-head svg{flex:none}
-.conf-track{height:10px; background:var(--bg); border:1px solid var(--border); border-radius:6px; overflow:hidden}
-.conf-fill{height:100%; width:0%; background:var(--teal-70); transition:width .3s var(--ease)}
-.conf-row{display:flex; justify-content:space-between; font-size:.85rem; color:var(--fg-70); margin-top:4px}
-#confPct{color:var(--fg); font-variant-numeric:tabular-nums}
-.range-row{display:flex; align-items:center; gap:8px; margin-top:10px; font-size:.9rem; color:var(--fg)}
-.range-row svg{flex:none; color:var(--muted-fg)}
-.range-msg{flex:1; min-width:0}
-.range-msg .range-label{color:var(--fg-70); font-weight:600}
-.range-msg.muted{color:var(--fg-70)}
-.range-chip{
-  display:inline-flex; align-items:center; padding:2px 10px; border-radius:999px;
-  font-size:.78rem; font-weight:700; white-space:nowrap; flex:none;
-  border:1px solid var(--accent); color:var(--accent);
-}
-.range-chip.down{border-color:var(--warn); color:var(--warn)}
-.range-chip.up{border-color:var(--teal); color:var(--teal)}
-.range-chip[hidden]{display:none}
-#error{
-  display:none; margin:0 20px 12px; padding:12px 16px; border-radius:12px;
-  background:#3B1420; color:#FECACA; border:1px solid var(--danger);
-  font-weight:600; flex:none;
-}
-#error.show{display:block}
-footer{padding:6px 20px 10px; color:var(--fg-70); font-size:.72rem; text-align:center; flex:none}
-.key-card{justify-content:space-between}
-.visually-hidden{position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0}
-/* queue drawer */
-.queue-btn{
-  display:inline-flex; align-items:center; gap:8px;
-  padding:6px 14px; border-radius:999px; font-weight:600; font-size:.95rem;
-  background:var(--muted); color:var(--fg); border:1px solid var(--border);
-  min-height:44px; cursor:pointer;
-  transition:background .18s var(--ease),border-color .18s var(--ease);
-}
-.queue-btn:hover{border-color:var(--muted-fg)}
-.queue-btn svg{flex:none}
-.queue-badge{
-  display:inline-flex; align-items:center; justify-content:center;
-  min-width:24px; height:24px; padding:0 6px; border-radius:999px;
-  background:var(--accent); color:var(--on-accent);
-  font-size:.8rem; font-weight:800; font-variant-numeric:tabular-nums;
-}
-.queue-badge[hidden]{display:none}
-#queueScrim{
-  position:fixed; inset:0; background:rgba(2,6,23,.6);
-  z-index:40; visibility:hidden; opacity:0;
-  transition:opacity .2s var(--ease),visibility .2s var(--ease);
-}
-body.queue-open #queueScrim{visibility:visible; opacity:1}
-#queueDrawer{
-  position:fixed; top:0; right:0; bottom:0; width:400px; max-width:100%;
-  background:var(--card); border-left:1px solid var(--border);
-  z-index:41; display:flex; flex-direction:column;
-  transform:translateX(100%); transition:transform .22s var(--ease);
-  box-shadow:-16px 0 48px rgba(0,0,0,.45);
-}
-body.queue-open #queueDrawer{transform:none}
-#queueDrawer[hidden]{display:none}
-body.queue-open{overflow:hidden}
-.queue-head{display:flex; align-items:center; gap:12px; padding:14px 16px; border-bottom:1px solid var(--border); flex:none}
-.queue-head h2{margin:0; font-size:1.05rem; font-weight:700; flex:1; min-width:0}
-.queue-close{
-  width:44px; height:44px; flex:none; border-radius:12px; cursor:pointer;
-  background:transparent; border:1px solid var(--border); color:var(--fg);
-  display:inline-flex; align-items:center; justify-content:center;
-  transition:border-color .18s var(--ease),background .18s var(--ease);
-}
-.queue-close:hover{border-color:var(--muted-fg); background:var(--muted)}
-.queue-add{display:flex; gap:8px; padding:12px 16px 0; flex:none}
-.queue-add input{
-  flex:1; min-width:0; min-height:44px;
-  background:var(--bg); color:var(--fg);
-  border:1px solid var(--border); border-radius:10px; padding:10px 12px;
-}
-.queue-add input::placeholder{color:var(--fg-70)}
-.queue-run{padding:12px 16px 0; flex:none}
-.queue-run .q-btn{width:100%}
-.queue-list{
-  flex:1; overflow-y:auto; padding:12px 16px 16px; margin:0;
-  display:flex; flex-direction:column; gap:10px; list-style:none;
-}
-.queue-empty{padding:4px 16px 16px; color:var(--fg-70); font-size:.9rem; flex:none}
-.queue-empty[hidden]{display:none}
-.q-row{
-  background:var(--muted); border:1px solid var(--border);
-  border-radius:12px; padding:10px 12px;
-  display:flex; flex-direction:column; gap:8px;
-}
-.q-row.playing{border-color:var(--accent)}
-.q-top{display:flex; align-items:center; gap:8px; min-width:0}
-.q-title{flex:1; min-width:0; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-.q-chip{
-  display:inline-flex; align-items:center; padding:2px 10px; border-radius:999px;
-  font-size:.78rem; font-weight:700; white-space:nowrap; border:1px solid var(--border);
-  color:var(--muted-fg); flex:none;
-}
-.q-chip.q-rendering{color:var(--warn); border-color:var(--warn)}
-.q-chip.q-ready{color:var(--accent); border-color:var(--accent)}
-.q-chip.q-failed{color:var(--danger); border-color:var(--danger)}
-.q-chip.q-live{color:var(--accent); border-color:var(--accent); background:var(--chip)}
-.q-meta{display:flex; align-items:center; gap:8px; font-size:.85rem; color:var(--fg-70); font-variant-numeric:tabular-nums}
-.q-err{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0}
-.q-progwrap{display:flex; align-items:center; gap:10px}
-.q-prog{flex:1; height:8px; background:var(--bg); border:1px solid var(--border); border-radius:6px; overflow:hidden}
-.qp-fill{height:100%; width:0%; background:var(--accent); transition:width .3s linear}
-.qp-time{font-size:.8rem; color:var(--fg-70); font-variant-numeric:tabular-nums; white-space:nowrap}
-.q-actions{display:flex; gap:8px}
-.q-actions .q-btn{flex:1}
-.q-btn{
-  min-height:44px; padding:10px 16px; border-radius:10px; cursor:pointer;
-  border:1px solid var(--border); background:var(--bg); color:var(--fg);
-  font-weight:700; display:inline-flex; align-items:center; justify-content:center; gap:8px;
-  transition:background .18s var(--ease),border-color .18s var(--ease);
-}
-.q-btn:hover{border-color:var(--muted-fg)}
-.q-btn.q-add{background:var(--accent); border-color:transparent; color:var(--on-accent); flex:none}
-.q-btn.q-del{color:var(--danger); border-color:var(--danger); background:transparent}
-.q-btn.q-del:hover{background:rgba(248,113,113,.12)}
-.q-btn.q-stopbtn{background:var(--danger); border-color:transparent; color:#1B0B0B}
-.q-btn:disabled{opacity:.4; cursor:not-allowed}
-.q-btn:disabled:hover{border-color:var(--border)}
-/* key of a queued song */
-.q-keyline{display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; font-weight:700; font-variant-numeric:tabular-nums}
-.q-camelot{
-  font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.8rem;
-  border:1px solid var(--accent); color:var(--accent); border-radius:6px; padding:0 7px;
-}
-.q-chip.q-keyjob{color:var(--warn); border-color:var(--warn)}
-.q-note{font-size:.85rem; color:var(--fg-70)}
-.q-keyerr{display:flex; align-items:center; gap:8px; font-size:.85rem; color:var(--danger)}
-.q-keyerr span{flex:1; min-width:0; overflow-wrap:anywhere}
-.q-keyctl{display:flex; gap:8px}
-.q-keyctl .q-step{min-width:56px; font-size:1.25rem; line-height:1}
-.q-keyctl .q-fit{flex:1; min-width:0; font-size:.9rem}
-@media (max-width:760px){
-  #queueDrawer{width:100%}
-  /* without wrapping, the header pushes a phone layout wider than the screen */
-  .status-group{flex-wrap:wrap; justify-content:flex-end}
-}
-@media (max-width:819px){
-  body{height:auto; overflow:auto}
-  main{grid-template-columns:1fr; overflow:visible}
-  .key-big{font-size:2.4rem}
-  .vocal-wrap{flex-wrap:wrap; justify-content:center}
-}
-@media (max-width:430px){
-  header{flex-wrap:wrap; row-gap:8px}
-  .vocal-wrap{gap:12px}
+/* a short phone screen, or one with the browser's own bars: keep the next song in view */
+@media (max-height:700px) and (max-width:899px){
+  header{height:54px}
+  main{padding-top:6px;gap:6px}
+  #line{gap:6px}
+  .station{padding:4px 10px 6px;gap:4px}
+  .sign{padding:2px 12px 4px}
+  .to{font-size:48px;line-height:1.1}
+  .fit{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:10px;line-height:1.25}
+  .live .sign{padding:6px 12px}
+  .vocal label{font-size:14px;line-height:1.2}
+  .ends{margin-top:-8px}
+  .deck{gap:4px 8px}
+  .go{min-height:44px}
+  .toggle{min-height:44px}
+  .progress{font-size:12px;line-height:1.2}
+  .row{min-height:56px}
 }
 @media (prefers-reduced-motion:reduce){
-  *,*::before,*::after{transition:none !important; animation:none !important}
+  *,*::before,*::after{animation:none !important;transition:none !important}
 }
 </style>
 </head>
 <body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+<!-- play, stop, scissors, sliders, microphone, music-notes: Phosphor Icons (MIT), see web/icons -->
+<symbol id="i-play" viewBox="0 0 256 256" fill="currentColor"><path d="M232.4,114.49,88.32,26.35a16,16,0,0,0-16.2-.3A15.86,15.86,0,0,0,64,39.87V216.13A15.94,15.94,0,0,0,80,232a16.07,16.07,0,0,0,8.36-2.35L232.4,141.51a15.81,15.81,0,0,0,0-27ZM80,215.94V40l143.83,88Z"/></symbol>
+<symbol id="i-stop" viewBox="0 0 256 256" fill="currentColor"><path d="M200,40H56A16,16,0,0,0,40,56V200a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,160H56V56H200V200Z"/></symbol>
+<symbol id="i-scissors" viewBox="0 0 256 256" fill="currentColor"><path d="M157.73,113.13A8,8,0,0,1,159.82,102L227.48,55.7a8,8,0,0,1,9,13.21l-67.67,46.3a7.92,7.92,0,0,1-4.51,1.4A8,8,0,0,1,157.73,113.13Zm80.87,85.09a8,8,0,0,1-11.12,2.08L136,137.7,93.49,166.78a36,36,0,1,1-9-13.19L121.83,128,84.44,102.41a35.86,35.86,0,1,1,9-13.19l143,97.87A8,8,0,0,1,238.6,198.22ZM80,180a20,20,0,1,0-5.86,14.14A19.85,19.85,0,0,0,80,180ZM74.14,90.13a20,20,0,1,0-28.28,0A19.85,19.85,0,0,0,74.14,90.13Z"/></symbol>
+<symbol id="i-sliders-horizontal" viewBox="0 0 256 256" fill="currentColor"><path d="M40,88H73a32,32,0,0,0,62,0h81a8,8,0,0,0,0-16H135a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16Zm64-24A16,16,0,1,1,88,80,16,16,0,0,1,104,64ZM216,168H199a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16h97a32,32,0,0,0,62,0h17a8,8,0,0,0,0-16Zm-48,24a16,16,0,1,1,16-16A16,16,0,0,1,168,192Z"/></symbol>
+<symbol id="i-microphone" viewBox="0 0 256 256" fill="currentColor"><path d="M128,176a48.05,48.05,0,0,0,48-48V64a48,48,0,0,0-96,0v64A48.05,48.05,0,0,0,128,176ZM96,64a32,32,0,0,1,64,0v64a32,32,0,0,1-64,0Zm40,143.6V240a8,8,0,0,1-16,0V207.6A80.11,80.11,0,0,1,48,128a8,8,0,0,1,16,0,64,64,0,0,0,128,0,8,8,0,0,1,16,0A80.11,80.11,0,0,1,136,207.6Z"/></symbol>
+<symbol id="i-music-notes" viewBox="0 0 256 256" fill="currentColor"><path d="M212.92,17.69a8,8,0,0,0-6.86-1.45l-128,32A8,8,0,0,0,72,56V166.08A36,36,0,1,0,88,196V110.25l112-28v51.83A36,36,0,1,0,216,164V24A8,8,0,0,0,212.92,17.69ZM52,216a20,20,0,1,1,20-20A20,20,0,0,1,52,216ZM88,93.75V62.25l112-28v31.5ZM180,184a20,20,0,1,1,20-20A20,20,0,0,1,180,184Z"/></symbol>
+<symbol id="i-minus" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"><path d="M48 128H208"/></symbol>
+<symbol id="i-plus" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"><path d="M48 128H208M128 48V208"/></symbol>
+<symbol id="i-mute" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"><path d="M44 96H76L128 52V204L76 160H44ZM164 100L220 156M220 100L164 156"/></symbol>
+<symbol id="i-loop" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"><path d="M72 188H64A32 32 0 0 1 32 156V104A32 32 0 0 1 64 72H200M176 44L204 72L176 100M184 68H192A32 32 0 0 1 224 100V152A32 32 0 0 1 192 184H56M80 156L52 184L80 212"/></symbol>
+<symbol id="i-next" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"><path d="M56 128H200M144 72L200 128L144 184"/></symbol>
+<symbol id="i-warn" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"><path d="M128 40L228 212H28ZM128 104V148M128 180V181"/></symbol>
+<symbol id="i-check" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"><path d="M48 136L100 188L212 76"/></symbol>
+<symbol id="i-x" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"><path d="M64 64L192 192M192 64L64 192"/></symbol>
+<symbol id="i-dots" viewBox="0 0 256 256" fill="currentColor"><circle cx="56" cy="128" r="18"/><circle cx="128" cy="128" r="18"/><circle cx="200" cy="128" r="18"/></symbol>
+</svg>
 <header>
-  <div class="brand">
-    <svg width="24" height="24" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M56,96v64a8,8,0,0,1-16,0V96a8,8,0,0,1,16,0ZM88,24a8,8,0,0,0-8,8V224a8,8,0,0,0,16,0V32A8,8,0,0,0,88,24Zm40,32a8,8,0,0,0-8,8V192a8,8,0,0,0,16,0V64A8,8,0,0,0,128,56Zm40,32a8,8,0,0,0-8,8v64a8,8,0,0,0,16,0V96A8,8,0,0,0,168,88Zm40-16a8,8,0,0,0-8,8v96a8,8,0,0,0,16,0V80A8,8,0,0,0,208,72Z"/></svg>
-    <span>karaoke-live</span>
+  <div class="brand"><i aria-hidden="true"></i><div><b>karaoke-live</b><small id="demoBadge" hidden>โหมดทดลอง</small></div></div>
+  <div class="source" role="group" aria-label="แหล่งเสียง">
+    <button type="button" data-view="queue" aria-pressed="true"><svg class="i" aria-hidden="true"><use href="#i-music-notes"/></svg>คิวเพลง</button>
+    <button type="button" data-view="live" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-microphone"/></svg>เสียงสด<span class="onair" title="กำลังทำงาน" hidden></span></button>
   </div>
-  <div class="status-group">
-    <span id="demoBadge" class="demo-badge" hidden><svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M221.69,199.77,160,96.92V40h8a8,8,0,0,0,0-16H88a8,8,0,0,0,0,16h8V96.92L34.31,199.77A16,16,0,0,0,48,224H208a16,16,0,0,0,13.72-24.23ZM110.86,103.25A7.93,7.93,0,0,0,112,99.14V40h32V99.14a7.93,7.93,0,0,0,1.14,4.11L183.36,167c-12,2.37-29.07,1.37-51.75-10.11-15.91-8.05-31.05-12.32-45.22-12.81ZM48,208l28.54-47.58c14.25-1.74,30.31,1.85,47.82,10.72,19,9.61,35,12.88,48,12.88a69.89,69.89,0,0,0,19.55-2.7L208,208Z"/></svg>โหมดทดลอง (demo)</span>
-    <button type="button" class="queue-btn" id="btnQueue" aria-haspopup="dialog" aria-controls="queueDrawer">
-      <svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M40,64H216a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16Zm0,56H216a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16Zm0,56H216a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16Zm0,56H216a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16Z"/></svg>
-      <span>คิวเพลง</span>
-      <span class="queue-badge" id="queueCount" hidden>0</span>
-    </button>
-    <button type="button" class="panic-btn" id="btnPanic" aria-label="หยุดเสียงทั้งหมด">
-      <svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M200,40H56A16,16,0,0,0,40,56V200a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,160H56V56H200V200Z"/></svg>
-      <span>เงียบ</span>
-    </button>
-    <div id="status" class="pill ready" role="status" aria-live="polite">
-      <span class="dot" aria-hidden="true"></span><svg class="wave" width="20" height="20" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M239.24,131.4c-22,46.8-41.4,68.6-61.2,68.6-25.1,0-40.73-33.32-57.28-68.6C107.7,103.56,92.9,72,78,72c-16.4,0-36.31,37.21-46.72,59.4a8,8,0,0,1-14.48-6.8C38.71,77.8,58.16,56,78,56c25.1,0,40.73,33.32,57.28,68.6C148.3,152.44,163.1,184,178,184c16.4,0,36.31-37.21,46.72-59.4a8,8,0,0,1,14.48,6.8Z"/></svg><span id="statusText">พร้อม</span>
-    </div>
-  </div>
+  <div class="sp"></div>
+  <button type="button" class="icon" id="btnAddTop" aria-label="เพิ่มเพลง" aria-haspopup="dialog"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  <button type="button" id="btnSettings" aria-haspopup="dialog"><svg class="i" aria-hidden="true"><use href="#i-sliders-horizontal"/></svg><span>ตั้งค่า</span></button>
+  <button type="button" class="panic" id="btnPanic" data-panic><svg class="i" aria-hidden="true"><use href="#i-mute"/></svg>เงียบ</button>
 </header>
 
-<div id="error" role="alert"></div>
+<div id="banner" role="alert" hidden>
+  <svg class="i" aria-hidden="true"><use href="#i-warn"/></svg>
+  <p id="bannerText"></p>
+  <button type="button" id="bannerMore" aria-expanded="false" aria-controls="bannerDetail">รายละเอียด</button>
+  <button type="button" class="icon" id="bannerClose" aria-label="ปิดข้อความ"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+  <pre id="bannerDetail" hidden></pre>
+</div>
 
 <main>
-  <section class="card" aria-labelledby="h-dev">
-    <div class="card-head">
-      <span class="icon-chip" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M40,88H73a32,32,0,0,0,62,0h81a8,8,0,0,0,0-16H135a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16Zm64-24A16,16,0,1,1,88,80,16,16,0,0,1,104,64ZM216,168H199a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16h97a32,32,0,0,0,62,0h17a8,8,0,0,0,0-16Zm-48,24a16,16,0,1,1,16-16A16,16,0,0,1,168,192Z"/></svg></span>
-      <h2 id="h-dev">อุปกรณ์เสียง <span class="en" lang="en">(devices)</span></h2>
-    </div>
-    <div class="field">
-      <div class="field-head">
-        <svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M128,176a48.05,48.05,0,0,0,48-48V64a48,48,0,0,0-96,0v64A48.05,48.05,0,0,0,128,176ZM96,64a32,32,0,0,1,64,0v64a32,32,0,0,1-64,0Zm40,143.6V240a8,8,0,0,1-16,0V207.6A80.11,80.11,0,0,1,48,128a8,8,0,0,1,16,0,64,64,0,0,0,128,0,8,8,0,0,1,16,0A80.11,80.11,0,0,1,136,207.6Z"/></svg>
-        <label for="capture">รับเสียงเข้า <span lang="en">(capture)</span></label>
-      </div>
-      <select id="capture"></select>
-      <div class="hint">เช่น BlackHole / CABLE Input</div>
-    </div>
-    <div class="field">
-      <div class="field-head">
-        <svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M155.51,24.81a8,8,0,0,0-8.42.88L77.25,80H32A16,16,0,0,0,16,96v64a16,16,0,0,0,16,16H77.25l69.84,54.31A8,8,0,0,0,160,224V32A8,8,0,0,0,155.51,24.81ZM32,96H72v64H32ZM144,207.64,88,164.09V91.91l56-43.55Zm54-106.08a40,40,0,0,1,0,52.88,8,8,0,0,1-12-10.58,24,24,0,0,0,0-31.72,8,8,0,0,1,12-10.58ZM248,128a79.9,79.9,0,0,1-20.37,53.34,8,8,0,0,1-11.92-10.67,64,64,0,0,0,0-85.33,8,8,0,1,1,11.92-10.67A79.83,79.83,0,0,1,248,128Z"/></svg>
-        <label for="output">เล่นเสียงออก <span lang="en">(output)</span></label>
-      </div>
-      <select id="output"></select>
-      <div class="hint">เช่น ลำโพง / หูฟัง</div>
-    </div>
-    <div class="field">
-      <label id="engineLabel">เอนจิน <span lang="en">(engine)</span></label>
-      <div class="seg" role="group" aria-labelledby="engineLabel">
-        <button type="button" data-engine="center" aria-pressed="true">center</button>
-        <button type="button" data-engine="channel" aria-pressed="false">channel</button>
-        <button type="button" data-engine="demucs" aria-pressed="false">demucs</button>
-      </div>
-      <div class="hint" id="engineHint"></div>
-    </div>
-  </section>
+  <div class="view" id="viewQueue">
+    <p class="loading" id="loading">กำลังเชื่อมต่อกับ karaoke-live…</p>
+    <section class="empty" id="idle" hidden>
+      <h1 id="idleTitle">ยังไม่มีเพลงพร้อมเล่น</h1>
+      <p class="note" id="idleText">กด แยกเสียงเพลงที่รอ แล้วรอให้ขึ้นว่าพร้อม</p>
+    </section>
+    <ol id="line" aria-label="สายเพลง" hidden>
+      <li class="now" id="station">
+        <div class="dot" aria-hidden="true"></div>
+        <article class="station" aria-labelledby="songTitle">
+          <div class="title">
+            <h1 id="songTitle"></h1>
+            <span class="tag" id="songTag"></span>
+            <button type="button" class="icon more" id="stationMore" aria-haspopup="dialog" aria-label="ตัวเลือกของเพลงนี้"><svg class="i" aria-hidden="true"><use href="#i-dots"/></svg></button>
+          </div>
+          <div class="sign">
+            <span class="from" id="keyFrom"></span>
+            <svg class="i" id="keyArrow" aria-label="เลื่อนเป็น" role="img"><use href="#i-next"/></svg>
+            <span class="to" id="keyTo"></span>
+            <span class="chip" id="keyCamelot" title="รหัส Camelot"></span>
+            <div class="fit" id="fit"><b></b><small></small><button type="button" id="keyRetry" hidden>ลองอีกครั้ง</button></div>
+          </div>
+          <div class="keys">
+            <button type="button" class="step" id="keyDown" aria-label="ลดคีย์ครึ่งเสียง"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button>
+            <span class="shift" id="keyShift"></span>
+            <button type="button" class="step" id="keyUp" aria-label="เพิ่มคีย์ครึ่งเสียง"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+            <button type="button" class="auto" id="keyAuto" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>ตามช่วงเสียง</button>
+            <span class="hint">คีย์ <kbd>−</kbd><kbd>+</kbd><kbd>0</kbd></span>
+          </div>
+          <div class="progress"><span id="posNow">0:00</span><div class="bar" id="posBar" role="progressbar" aria-label="ตำแหน่งในเพลง" aria-valuemin="0"><i></i></div><span id="posEnd">0:00</span></div>
+          <div class="deck">
+            <button type="button" class="go" id="btnPlay"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>เล่น</span> <kbd>Space</kbd></button>
+            <div class="vocal">
+              <label for="songVocal">เสียงนักร้องต้นฉบับ <output id="songVocalOut" for="songVocal"></output></label>
+              <input type="range" id="songVocal" min="0" max="100" step="5" value="0">
+              <div class="ends" id="songEnds" role="group" aria-label="ตั้งเสียงนักร้องต้นฉบับ">
+                <button type="button" data-v="0">คาราโอเกะ</button><button type="button" data-v="50">ร้องคู่</button><button type="button" data-v="100">ต้นฉบับ</button>
+              </div>
+            </div>
+            <button type="button" class="toggle" id="btnDrums" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-scissors"/></svg>ตัดกลอง</button>
+            <button type="button" class="toggle" id="btnLoop" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-loop"/></svg><span>วน 4 ห้อง</span><small id="loopSpan" hidden></small></button>
+          </div>
+          <p class="note" id="songNote" hidden></p>
+        </article>
+      </li>
+    </ol>
+    <section class="empty" id="empty" aria-labelledby="emptyTitle" hidden>
+      <h1 id="emptyTitle">คิวว่าง</h1>
+      <ol>
+        <li>วางที่อยู่ไฟล์เพลงในเครื่องที่เปิด karaoke-live แล้วกด <b>เพิ่ม</b></li>
+        <li>กด <b>แยกเสียงเพลงที่รอ</b> (ต้องติดตั้ง demucs ไว้ ใช้เวลาหลายนาทีต่อเพลง)</li>
+        <li>เมื่อเพลงพร้อม กด <b>เล่น</b> หรือปุ่ม Space</li>
+      </ol>
+      <form class="add" data-add><input type="text" aria-label="ที่อยู่ไฟล์เพลง" placeholder="วางที่อยู่ไฟล์เพลง" autocomplete="off" spellcheck="false"><button type="submit">เพิ่ม</button></form>
+    </section>
+  </div>
 
-  <section class="card" aria-labelledby="h-mix">
-    <div class="card-head">
-      <span class="icon-chip" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M157.73,113.13A8,8,0,0,1,159.82,102L227.48,55.7a8,8,0,0,1,9,13.21l-67.67,46.3a7.92,7.92,0,0,1-4.51,1.4A8,8,0,0,1,157.73,113.13Zm80.87,85.09a8,8,0,0,1-11.12,2.08L136,137.7,93.49,166.78a36,36,0,1,1-9-13.19L121.83,128,84.44,102.41a35.86,35.86,0,1,1,9-13.19l143,97.87A8,8,0,0,1,238.6,198.22ZM80,180a20,20,0,1,0-5.86,14.14A19.85,19.85,0,0,0,80,180ZM74.14,90.13a20,20,0,1,0-28.28,0A19.85,19.85,0,0,0,74.14,90.13Z"/></svg></span>
-      <h2 id="h-mix">ระดับการตัดเสียงร้อง <span class="en" lang="en">(vocal cut)</span></h2>
-    </div>
-    <div class="vocal-wrap">
-      <div class="ring-col">
-      <div class="ring" aria-hidden="true">
-        <svg width="132" height="132" viewBox="0 0 132 132">
-          <circle cx="66" cy="66" r="56" fill="none" stroke="#272F42" stroke-width="16"/>
-          <circle id="ringArc" cx="66" cy="66" r="56" fill="none" stroke="rgba(45,212,191,.7)"
-                  stroke-width="16" stroke-linecap="round" stroke-dasharray="351.8" stroke-dashoffset="52.8"/>
-          <line x1="94.2" y1="27.2" x2="103.6" y2="14.2" stroke="#94A3B8" stroke-width="3" stroke-linecap="round">
-            <title>85% mono-guard default</title>
-          </line>
-        </svg>
-        <div class="pct"><span><span id="vocalPct">85</span><span style="font-size:1rem">%</span></span></div>
+  <div class="view" id="viewLive" hidden>
+    <article class="station live" id="liveCard" aria-labelledby="liveTitle">
+      <div class="title"><h1 id="liveTitle">เสียงสด</h1><span class="tag" id="liveTag">หยุดอยู่</span></div>
+      <div class="sign" id="liveSign">
+        <span class="to" id="liveKey">—</span>
+        <span class="chip" id="liveCamelot" title="รหัส Camelot" hidden></span>
+        <div class="fit" id="liveFit"><b></b><small></small></div>
       </div>
-      <div class="remain">เหลือเสียงร้อง <span id="vocalRemain">15</span>%</div>
+      <div class="problem" id="liveProblem" hidden>
+        <svg class="i" aria-hidden="true"><use href="#i-warn"/></svg>
+        <h2 id="problemTitle"></h2>
+        <p id="problemText"></p>
+        <button type="button" id="problemAction">ตรวจอีกครั้ง</button>
+        <details id="problemMore"><summary>รายละเอียด</summary><pre id="problemDetail"></pre></details>
       </div>
-      <div class="vocal-ctl">
-        <label for="vocal">ระดับการตัดเสียงร้อง (%)</label>
-        <input type="range" id="vocal" min="0" max="100" step="1" value="85"
-               aria-valuetext="85 เปอร์เซ็นต์">
-        <div class="hint">0% = เสียงเดิม · 100% = ตัดออกมากที่สุด</div>
+      <p class="readout" id="readout"><span>จังหวะ<b id="liveBpm">—</b></span><span>คอร์ด<b id="liveChord">—</b></span><span>คีย์สัมพัทธ์<b id="liveRelative">—</b></span><span>ความมั่นใจ<b id="liveSure">—</b></span></p>
+      <div class="deck">
+        <button type="button" class="go" id="btnLive"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>เริ่ม</span> <kbd>Space</kbd></button>
+        <div class="vocal">
+          <label for="liveVocal">ตัดเสียงร้อง <output id="liveVocalOut" for="liveVocal"></output></label>
+          <input type="range" id="liveVocal" min="0" max="85" step="5" value="85">
+          <div class="ends" id="liveEnds" role="group" aria-label="ตั้งระดับตัดเสียงร้อง">
+            <button type="button" data-l="none">ไม่ตัด</button><button type="button" data-l="half">ครึ่งทาง</button><button type="button" data-l="full">ตัดสุด</button>
+          </div>
+        </div>
       </div>
-    </div>
-    <div class="sub-head"><svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M240,128a8,8,0,0,1-8,8H204.94l-37.78,75.58A8,8,0,0,1,160,216h-.4a8,8,0,0,1-7.08-5.14L95.35,60.76,63.28,131.31A8,8,0,0,1,56,136H24a8,8,0,0,1,0-16H50.85L88.72,36.69a8,8,0,0,1,14.76.46l57.51,151,31.85-63.71A8,8,0,0,1,200,120h32A8,8,0,0,1,240,128Z"/></svg><span>ระดับสัญญาณ <span class="en" lang="en">(meters)</span></span></div>
-    <div class="meter-row">
-      <span class="micon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M128,176a48.05,48.05,0,0,0,48-48V64a48,48,0,0,0-96,0v64A48.05,48.05,0,0,0,128,176ZM96,64a32,32,0,0,1,64,0v64a32,32,0,0,1-64,0Zm40,143.6V240a8,8,0,0,1-16,0V207.6A80.11,80.11,0,0,1,48,128a8,8,0,0,1,16,0,64,64,0,0,0,128,0,8,8,0,0,1,16,0A80.11,80.11,0,0,1,136,207.6Z"/></svg></span>
-      <span class="name">เข้า</span>
-      <div class="bar" role="meter" aria-label="ระดับเสียงเข้า" aria-valuemin="-90" aria-valuemax="0" id="barInAria"><div class="fill" id="fillIn"></div><div class="ticks" aria-hidden="true"></div><div class="peak" id="peakIn"></div></div>
-      <span class="db"><span id="dbIn">-90</span> <span class="unit">dB</span></span>
-    </div>
-    <div class="meter-row">
-      <span class="micon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M155.51,24.81a8,8,0,0,0-8.42.88L77.25,80H32A16,16,0,0,0,16,96v64a16,16,0,0,0,16,16H77.25l69.84,54.31A8,8,0,0,0,160,224V32A8,8,0,0,0,155.51,24.81ZM32,96H72v64H32ZM144,207.64,88,164.09V91.91l56-43.55Zm54-106.08a40,40,0,0,1,0,52.88,8,8,0,0,1-12-10.58,24,24,0,0,0,0-31.72,8,8,0,0,1,12-10.58ZM248,128a79.9,79.9,0,0,1-20.37,53.34,8,8,0,0,1-11.92-10.67,64,64,0,0,0,0-85.33,8,8,0,1,1,11.92-10.67A79.83,79.83,0,0,1,248,128Z"/></svg></span>
-      <span class="name">ออก</span>
-      <div class="bar" role="meter" aria-label="ระดับเสียงออก" aria-valuemin="-90" aria-valuemax="0" id="barOutAria"><div class="fill" id="fillOut"></div><div class="ticks" aria-hidden="true"></div><div class="peak" id="peakOut"></div></div>
-      <span class="db"><span id="dbOut">-90</span> <span class="unit">dB</span></span>
-    </div>
-    <div class="meter-scale" aria-hidden="true"><span>-90</span><span>-60</span><span>-30</span><span>0 dB</span></div>
-    <div class="gr-row" aria-live="off"><span class="gr-chip" id="grChip" hidden></span></div>
-    <div class="sub-head slim"><svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M212.92,17.69a8,8,0,0,0-6.86-1.45l-128,32A8,8,0,0,0,72,56V166.08A36,36,0,1,0,88,196V110.25l112-28v51.83A36,36,0,1,0,216,164V24A8,8,0,0,0,212.92,17.69ZM52,216a20,20,0,1,1,20-20A20,20,0,0,1,52,216ZM88,93.75V62.25l112-28v31.5ZM180,184a20,20,0,1,1,20-20A20,20,0,0,1,180,184Z"/></svg><span>เล่นกับเพลง <span class="en" lang="en">(play along)</span></span></div>
-    <div class="play-with">
-      <button type="button" class="tgl" id="btnDrums" aria-pressed="false" disabled>
-        <svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M128,48c-52.9,0-96,14.3-96,32s43.1,32,96,32,96-14.3,96-32S180.9,48,128,48Zm0,48c-46.3,0-80-11.5-80-16s33.7-16,80-16,80,11.5,80,16S174.3,96,128,96Z"/><path d="M40,112v48c0,17.7,43.1,32,96,32s96-14.3,96-32V112c-14.9,13.4-52.4,24-96,24S54.9,125.4,40,112Z" opacity=".65"/></svg>
-        <span>ตัดกลอง</span>
-      </button>
-      <button type="button" class="tgl" id="btnLoop" aria-pressed="false" disabled>
-        <svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128a8,8,0,0,1-16,0,88,88,0,1,1-26.94-63.06L168,85.66V48a8,8,0,0,1,16,0V96a8,8,0,0,1-8,8H136a8,8,0,0,1,0-16h26.34L146.06,71.72A87.65,87.65,0,0,0,128,40,88,88,0,0,1,128,24Z"/></svg>
-        <span>วน 4 ห้อง</span>
-      </button>
-    </div>
-    <div class="loop-range" id="loopRange" aria-live="polite"></div>
-    <div class="play-hint" id="stemHint">ต้องเล่นเพลงที่แยกสเต็มแล้วก่อน (คิวเพลง → แยกเสียงเพลงที่รอ)</div>
-    <div class="stem-vocal-row">
-      <label for="vocalStem">เสียงร้อง</label>
-      <input type="range" id="vocalStem" min="0" max="100" step="1" value="100" disabled aria-valuetext="100 เปอร์เซ็นต์">
-      <span class="stem-val"><span id="vocalStemVal">100</span>%</span>
-    </div>
-    <div class="play-hint">0 = คาราโอเกะ · 50 = ร้องประสาน · 100 = ต้นฉบับเต็ม</div>
-    <div class="transport">
-      <button type="button" class="btn btn-start" id="btnStart">
-        <svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232.4,114.49,88.32,26.35a16,16,0,0,0-16.2-.3A15.86,15.86,0,0,0,64,39.87V216.13A15.94,15.94,0,0,0,80,232a16.07,16.07,0,0,0,8.36-2.35L232.4,141.51a15.81,15.81,0,0,0,0-27ZM80,215.94V40l143.83,88Z"/></svg>
-        เริ่ม
-      </button>
-      <button type="button" class="btn btn-stop" id="btnStop" disabled>
-        <svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M200,40H56A16,16,0,0,0,40,56V200a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,160H56V56H200V200Z"/></svg>
-        หยุด
-      </button>
-    </div>
-    <div class="latency"><svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm64-88a8,8,0,0,1-8,8H128a8,8,0,0,1-8-8V72a8,8,0,0,1,16,0v48h48A8,8,0,0,1,192,128Z"/></svg><span>ความหน่วง <span class="en" lang="en">(latency)</span>: <span id="latency">0</span> ms</span></div>
-  </section>
+      <p class="note" id="liveNote" hidden></p>
+    </article>
+  </div>
 
-  <section class="card key-card" aria-labelledby="h-key">
-    <div class="card-head">
-      <span class="icon-chip" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M212.92,17.69a8,8,0,0,0-6.86-1.45l-128,32A8,8,0,0,0,72,56V166.08A36,36,0,1,0,88,196V110.25l112-28v51.83A36,36,0,1,0,216,164V24A8,8,0,0,0,212.92,17.69ZM52,216a20,20,0,1,1,20-20A20,20,0,0,1,52,216ZM88,93.75V62.25l112-28v31.5ZM180,184a20,20,0,1,1,20-20A20,20,0,0,1,180,184Z"/></svg></span>
-      <h2 id="h-key">คีย์เพลง <span class="en" lang="en">(key)</span></h2>
-    </div>
-    <div class="key-big empty" id="keyName">— รอเสียง —</div>
-    <div class="key-sub" id="keyMode">รอเสียงเข้า…</div>
-    <div class="key-meta">
-      <div class="meta-cell" id="camelotLine" hidden><span class="meta-label">Camelot</span><span class="camelot" id="camelot">–</span></div>
-      <p class="meta-cell" id="relativeLine" hidden><span class="meta-label">คีย์สัมพัทธ์</span><span class="meta-val" id="relativeKey">–</span></p>
-    </div>
-    <div class="chroma" id="chromaBlock" hidden aria-hidden="true">
-      <div class="chroma-bars" id="chromaBars"></div>
-      <div class="chroma-labels" aria-hidden="true"><span>C</span><span>C#</span><span>D</span><span>D#</span><span>E</span><span>F</span><span>F#</span><span>G</span><span>G#</span><span>A</span><span>A#</span><span>B</span></div>
-    </div>
-    <p class="triad-legend">แถบสว่าง = โทนิค / เสียงที่ 3 / เสียงที่ 5</p>
-    <div class="conf-head"><svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M207.06,72.67A111.24,111.24,0,0,0,128,40h-.4C66.07,40.21,16,91,16,153.13V176a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V152A111.25,111.25,0,0,0,207.06,72.67ZM224,176H119.71l54.76-75.3a8,8,0,0,0-12.94-9.42L99.92,176H32V153.13c0-3.08.15-6.12.43-9.13H56a8,8,0,0,0,0-16H35.27c10.32-38.86,44-68.24,84.73-71.66V80a8,8,0,0,0,16,0V56.33A96.14,96.14,0,0,1,221,128H200a8,8,0,0,0,0,16h23.67c.21,2.65.33,5.31.33,8Z"/></svg><label for="confFill" style="margin:0; font-weight:600">ความมั่นใจ</label></div>
-    <div class="conf-track"><div class="conf-fill" id="confFill"></div></div>
-    <div class="conf-row"><span id="confPct">0%</span><span>อัปเดตล่าสุด: <span id="keyAge">–</span></span></div>
-    <div class="range-row" id="rangeRow">
-      <svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M212.92,17.69a8,8,0,0,0-6.86-1.45l-128,32A8,8,0,0,0,72,56V166.08A36,36,0,1,0,88,196V110.25l112-28v51.83A36,36,0,1,0,216,164V24A8,8,0,0,1,212.92,17.69ZM52,216a20,20,0,1,1,20-20A20,20,0,0,1,52,216ZM88,93.75V62.25l112-28v31.5ZM180,184a20,20,0,1,1,20-20A20,20,0,0,1,180,184Z"/></svg>
-      <span class="range-msg muted" id="rangeMsg"><span class="range-label">ช่วงเสียง:</span> ยังไม่ได้ตั้งช่วงเสียง (karaokelive range)</span>
-      <span class="range-chip" id="rangeChip" hidden></span>
-    </div>
-  </section>
+  <aside>
+    <section class="panel" id="addPanel">
+      <h2>เพิ่มเพลง</h2>
+      <form class="add" data-add><input type="text" aria-label="ที่อยู่ไฟล์เพลง" placeholder="วางที่อยู่ไฟล์เพลง" autocomplete="off" spellcheck="false"><button type="submit">เพิ่ม</button></form>
+      <button type="button" class="wide" data-run>แยกเสียงเพลงที่รอ</button>
+    </section>
+    <section class="panel" id="devicePanel" hidden>
+      <h2>อุปกรณ์ที่ใช้</h2>
+      <dl class="facts"><dt>รับเข้า</dt><dd id="factIn">—</dd><dt>เล่นออก</dt><dd id="factOut">—</dd><dt>วิธีตัด</dt><dd id="factEngine">—</dd><dt>ความหน่วง</dt><dd id="factLatency">—</dd></dl>
+      <button type="button" id="btnDevices" aria-haspopup="dialog">เปลี่ยนอุปกรณ์</button>
+    </section>
+    <section class="panel" id="rangePanel">
+      <h2 id="rangeTitle">ช่วงเสียงเพลงนี้กับของคุณ</h2>
+      <div class="lanes" id="lanes">
+        <p><span>คุณ</span><span id="youNotes">—</span></p><div class="lane you"><i></i></div>
+        <p id="songRow" style="margin-top:8px"><span id="songRowName">เพลง</span><span id="songNotes">—</span></p><div class="lane song"><i></i><i class="out"></i><i class="out"></i></div>
+      </div>
+      <p class="note" id="rangeNote" hidden></p>
+    </section>
+    <section class="panel" id="meterPanel">
+      <h2>ระดับเสียง</h2>
+      <div class="meterline" id="meterIn"><span>เข้า</span><div class="meter" role="meter" aria-label="ระดับเสียงเข้า" aria-valuemin="-60" aria-valuemax="0"><i></i></div><span>—</span></div>
+      <div class="meterline" id="meterOut"><span>ออก</span><div class="meter" role="meter" aria-label="ระดับเสียงออก" aria-valuemin="-60" aria-valuemax="0"><i></i></div><span>—</span></div>
+      <p id="limiter">กันเสียงเกิน: ไม่ได้ทำงาน</p>
+    </section>
+    <section class="panel" id="keysPanel">
+      <h2>ปุ่มลัด</h2>
+      <dl class="shortcuts">
+        <dt><kbd>Space</kbd></dt><dd>เริ่ม / หยุด</dd>
+        <dt data-queue-only><kbd>−</kbd> <kbd>+</kbd> <kbd>0</kbd></dt><dd data-queue-only>เลื่อนคีย์ / คีย์เดิม</dd>
+        <dt><kbd>N</kbd></dt><dd>เล่นเพลงถัดไป</dd>
+        <dt><kbd>Esc</kbd></dt><dd>เงียบทั้งหมด</dd>
+      </dl>
+    </section>
+  </aside>
 </main>
 
-<div id="queueScrim"></div>
-<aside id="queueDrawer" role="dialog" aria-modal="true" aria-labelledby="queueTitle" hidden>
-  <div class="queue-head">
-    <h2 id="queueTitle">คิวเพลง (0)</h2>
-    <button type="button" class="queue-close" id="btnQueueClose" aria-label="ปิดคิวเพลง">
-      <svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"/></svg>
-    </button>
-  </div>
-  <div class="queue-add">
-    <label class="visually-hidden" for="queueSource">ที่อยู่ไฟล์เพลง</label>
-    <input id="queueSource" type="text" placeholder="วาง path ไฟล์เสียง" autocomplete="off" spellcheck="false">
-    <button type="button" class="q-btn q-add" id="btnQueueAdd">เพิ่ม</button>
-  </div>
-  <div class="queue-run">
-    <button type="button" class="q-btn" id="btnQueueRun">แยกเสียงเพลงที่รอ</button>
-  </div>
-  <ul class="queue-list" id="queueList" aria-live="polite"></ul>
-  <div class="queue-empty" id="queueEmpty">คิวว่าง — วาง path ไฟล์เสียงด้านบนแล้วกดเพิ่ม</div>
-</aside>
+<nav class="tabs" aria-label="แหล่งเสียง">
+  <button type="button" data-view="queue" aria-pressed="true"><svg class="i" aria-hidden="true"><use href="#i-music-notes"/></svg><span id="tabQueue">คิวเพลง</span></button>
+  <button type="button" data-view="live" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-microphone"/></svg>เสียงสด<span class="onair" title="กำลังทำงาน" hidden></span></button>
+</nav>
 
-<div id="hint-live" style="display:none"></div>
-<footer>karaoke-live · แผงควบคุมบนเครื่อง (localhost เท่านั้น) · กด <kbd>Space</kbd> เพื่อเริ่ม/หยุด · <kbd>Esc</kbd> เงียบ</footer>
+<dialog class="sheet" id="settings" aria-modal="true" aria-labelledby="settingsTitle">
+  <div class="sheethead">
+    <h2 id="settingsTitle">ตั้งค่า</h2>
+    <button type="button" class="panic" data-panic>เงียบ</button>
+    <button type="button" class="icon" data-close autofocus aria-label="ปิดการตั้งค่า"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="sheetbody">
+    <div class="block">
+      <h3>อุปกรณ์สำหรับเสียงสด</h3>
+      <p class="warnline" id="setLocked" hidden>หยุดเสียงสดก่อน จึงเปลี่ยนอุปกรณ์หรือวิธีตัดได้</p>
+      <p class="warnline" id="setProblem" hidden></p>
+      <details id="setMore" hidden><summary>รายละเอียด</summary><pre id="setDetail"></pre></details>
+      <label for="capture">รับเสียงเข้า</label>
+      <select id="capture"></select>
+      <label for="output">เล่นเสียงออก</label>
+      <select id="output"></select>
+      <p>รับเสียงจากแอปอื่นผ่านอุปกรณ์เสมือน เช่น BlackHole หรือ CABLE Output</p>
+      <button type="button" id="btnRescan">ตรวจอุปกรณ์อีกครั้ง</button>
+    </div>
+    <div class="block">
+      <h3 id="engineTitle">วิธีตัดเสียงร้องของเสียงสด</h3>
+      <div class="choices" id="engines" role="group" aria-labelledby="engineTitle">
+        <button type="button" data-engine="center" aria-pressed="true">ตัดเสียงกลาง</button>
+        <button type="button" data-engine="channel" aria-pressed="false">เลือกข้างเดียว</button>
+        <button type="button" data-engine="demucs" aria-pressed="false">demucs (AI)</button>
+      </div>
+      <p id="engineHint"></p>
+    </div>
+    <div class="block">
+      <h3>ช่วงเสียงของคุณ</h3>
+      <p class="bigkey" id="profileNotes">—</p>
+      <p>ตั้งหรือแก้ด้วยคำสั่ง <code>karaokelive range --record 10</code> หรือ <code>karaokelive range --set "A2:C5"</code></p>
+    </div>
+    <div class="block">
+      <h3>โอเวอร์เลย์สำหรับ OBS</h3>
+      <p>เพิ่มเป็น Browser Source ด้วยที่อยู่นี้</p>
+      <p><a id="overlayLink" href="/overlay" target="_blank" rel="noopener">/overlay</a></p>
+    </div>
+    <div class="block" id="demoBlock" hidden>
+      <h3 id="sceneTitle">โหมดทดลอง</h3>
+      <p>เพลง เสียง และการแยกเสียงเป็นของสมมติ เลือกฉากเพื่อดูหน้าจอแต่ละแบบ</p>
+      <div class="scenes" id="scenes" role="group" aria-labelledby="sceneTitle">
+        <button type="button" data-scene="songs">มีเพลงในคิว</button>
+        <button type="button" data-scene="empty">คิวว่าง</button>
+        <button type="button" data-scene="error">เล่นเสียงผิดพลาด</button>
+        <button type="button" data-scene="no_devices">ไม่พบอุปกรณ์</button>
+        <button type="button" data-scene="no_library">ไม่มีไลบรารีเสียง</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="songSheet" aria-modal="true" aria-labelledby="sheetSong">
+  <div class="sheethead">
+    <h2 id="sheetSong"></h2>
+    <button type="button" class="panic" data-panic>เงียบ</button>
+    <button type="button" class="icon" data-close autofocus aria-label="ปิดตัวเลือกเพลง"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="sheetbody">
+    <p class="note" id="sheetStatus"></p>
+    <div class="block" id="sheetKeys">
+      <p class="bigkey" id="sheetKey"></p>
+      <p id="sheetFit"></p>
+      <div class="keys">
+        <button type="button" class="step" id="sheetDown" aria-label="ลดคีย์ครึ่งเสียง"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button>
+        <span class="shift" id="sheetShift"></span>
+        <button type="button" class="step" id="sheetUp" aria-label="เพิ่มคีย์ครึ่งเสียง"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+        <button type="button" class="auto" id="sheetAuto" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>ตามช่วงเสียง</button>
+      </div>
+    </div>
+    <button type="button" class="go" id="sheetPlay"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>เล่นเพลงนี้</button>
+    <button type="button" class="wide" id="sheetRetry"><svg class="i" aria-hidden="true"><use href="#i-loop"/></svg>ลองแยกใหม่</button>
+    <details id="songDetails">
+      <summary>รายละเอียด</summary>
+      <dl><dt>ที่อยู่ไฟล์</dt><dd><code id="sheetSource"></code></dd><dt id="sheetErrorName">ข้อความผิดพลาด</dt><dd><pre id="sheetError"></pre></dd></dl>
+    </details>
+    <button type="button" class="danger wide" id="sheetRemove">ลบออกจากคิว</button>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="addSheet" aria-modal="true" aria-labelledby="addTitle">
+  <div class="sheethead">
+    <h2 id="addTitle">เพิ่มเพลง</h2>
+    <button type="button" class="panic" data-panic>เงียบ</button>
+    <button type="button" class="icon" data-close aria-label="ปิดหน้าเพิ่มเพลง"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="sheetbody">
+    <div class="block">
+      <p>ที่อยู่ของไฟล์ในเครื่องที่เปิด karaoke-live</p>
+      <form class="add" data-add><input type="text" id="addInput" aria-label="ที่อยู่ไฟล์เพลง" placeholder="วางที่อยู่ไฟล์เพลง" autocomplete="off" spellcheck="false"><button type="submit">เพิ่ม</button></form>
+      <p class="warnline" id="addProblem" role="status" hidden></p>
+      <button type="button" class="wide" data-run>แยกเสียงเพลงที่รอ</button>
+    </div>
+  </div>
+</dialog>
+
+<p class="sr" id="announce" role="status" aria-live="polite"></p>
 
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const els = {
-  status: $("status"), statusText: $("statusText"), error: $("error"),
-  capture: $("capture"), output: $("output"),
-  engineHint: $("engineHint"), vocal: $("vocal"), vocalPct: $("vocalPct"),
-  ringArc: $("ringArc"), fillIn: $("fillIn"), fillOut: $("fillOut"),
-  peakIn: $("peakIn"), peakOut: $("peakOut"), dbIn: $("dbIn"), dbOut: $("dbOut"),
-  barInAria: $("barInAria"), barOutAria: $("barOutAria"),
-  btnStart: $("btnStart"), btnStop: $("btnStop"), latency: $("latency"),
-  keyName: $("keyName"), keyMode: $("keyMode"), camelot: $("camelot"),
-  camelotLine: $("camelotLine"), relativeLine: $("relativeLine"),
-  relativeKey: $("relativeKey"), vocalRemain: $("vocalRemain"),
-  demoBadge: $("demoBadge"), chromaBlock: $("chromaBlock"),
-  chromaBars: $("chromaBars"),
-  confFill: $("confFill"), confPct: $("confPct"), keyAge: $("keyAge"),
-  rangeMsg: $("rangeMsg"), rangeChip: $("rangeChip"),
-  btnQueue: $("btnQueue"), queueCount: $("queueCount"),
-  queueScrim: $("queueScrim"), queueDrawer: $("queueDrawer"),
-  btnQueueClose: $("btnQueueClose"), queueTitle: $("queueTitle"),
-  queueSource: $("queueSource"), btnQueueAdd: $("btnQueueAdd"),
-  btnQueueRun: $("btnQueueRun"), queueList: $("queueList"),
-  queueEmpty: $("queueEmpty"), btnPanic: $("btnPanic"),
-  btnDrums: $("btnDrums"), btnLoop: $("btnLoop"),
-  loopRange: $("loopRange"), vocalStem: $("vocalStem"),
-  vocalStemVal: $("vocalStemVal"), stemHint: $("stemHint"),
-  grChip: $("grChip"),
-};
-els.chromaBars.innerHTML = "";
-for (let i = 0; i < 12; i++) {
-  const bar = document.createElement("div");
-  bar.className = "cb";
-  bar.style.height = "3%";
-  els.chromaBars.appendChild(bar);
-}
-const REDUCED_MOTION = window.matchMedia
-  && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-function triadIndices(key, mode) {
-  const i = NOTE_NAMES.indexOf(key);
-  if (i < 0) return [];
-  const third = (i + (mode === "minor" ? 3 : 4)) % 12;
-  return [i, third, (i + 7) % 12];
-}
-function paintChroma(chroma, triad) {
-  const bars = els.chromaBars.children;
-  const vals = (Array.isArray(chroma) && chroma.length === 12) ? chroma : null;
-  const peak = vals ? Math.max.apply(null, vals.map(Number)) : 0;
-  els.chromaBlock.hidden = false;
-  const hl = new Set(triad || []);
-  for (let i = 0; i < 12; i++) {
-    const h = (vals && peak > 0) ? Math.max(3, (Number(vals[i]) / peak) * 100) : 3;
-    bars[i].style.height = h.toFixed(1) + "%";
-    bars[i].classList.toggle("low", !(vals && Number(vals[i]) / peak > 0.25));
-    bars[i].classList.toggle("hl", !!vals && hl.has(i));
-  }
-}
-const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-function relativeKeyName(key, mode) {
-  // Relative major <-> minor shares the key signature, 3 semitones apart:
-  // A minor <-> C major, etc.
-  const i = NOTE_NAMES.indexOf(key);
-  if (i < 0) return null;
-  if (mode === "minor") return NOTE_NAMES[(i + 3) % 12] + " major";
-  if (mode === "major") return NOTE_NAMES[(i + 9) % 12] + " minor";
-  return null;
-}
-const ENGINE_HINTS = {
-  center: "ตัดเสียงกลางแบบ phase-cancel — ไม่ต้องลงอะไรเพิ่ม หน่วงต่ำ",
-  channel: "ใช้ข้างเดียว (สำหรับไฟล์ multiplex) — เลือกข้างขวาเป็นหลัก",
-  demucs: "แยกเสียงด้วย ML — คุณภาพดีสุด แต่ต้องลง torch และหน่วงสูง",
-};
-const CIRC = 2 * Math.PI * 56;
-let running = false, peakInDb = -90, peakOutDb = -90, keyUpdatedAt = null;
-let queueItems = [], nowPlaying = null, queueOpen = false, lastQueueFocus = null;
-let vocalTimer = null, es = null, esRetry = null;
-let stemState = { drums: 1, vocals: 1, loop_bars: 0 }, stemSliderTimer = null;
-let peakInFade = null, peakOutFade = null;
-
-function showError(msg) {
-  if (!msg) { els.error.classList.remove("show"); els.error.textContent = ""; return; }
-  els.error.textContent = String(msg);
-  els.error.classList.add("show");
-}
-function setStatus() {
-  const err = els.error.classList.contains("show");
-  els.status.className = "pill " + (err ? "error" : running ? "playing" : "ready");
-  els.statusText.textContent = err ? "ผิดพลาด" : running ? "กำลังเล่น" : "พร้อม";
-}
-async function api(path, opts) {
-  const res = await fetch(path, opts);
-  let body = {};
-  try { body = await res.json(); } catch (_) { /* non-JSON: keep {} */ }
-  return { ok: res.ok, status: res.status, body };
-}
-let demoMode = false;
-function applyState(s) {
-  if (!s || typeof s !== "object") return;
-  running = !!s.running;
-  demoMode = !!s.demo;
-  els.demoBadge.hidden = !demoMode;
-  if (typeof s.vocal_level === "number") {
-    const pct = Math.round(s.vocal_level * 100);
-    els.vocal.value = String(pct);
-    paintVocal(pct);
-  }
-  if (typeof s.engine === "string") paintEngine(s.engine);
-  if (typeof s.latency_ms === "number") els.latency.textContent = s.latency_ms.toFixed(0);
-  if (s.meters) paintMeters(s.meters.in_db, s.meters.out_db);
-  if (Object.prototype.hasOwnProperty.call(s, "limiter")) paintLimiter(s.limiter);
-  if (s.key) paintKey(s.key);
-  if (typeof s.error === "string" && s.error) showError(s.error);
-  else if (!running) showError(null);
-  els.capture.disabled = running;
-  els.output.disabled = running;
-  document.querySelectorAll(".seg button").forEach((b) => { b.disabled = running; });
-  els.btnStart.disabled = running;
-  els.btnStop.disabled = !running;
-  if (Array.isArray(s.queue)) queueItems = s.queue;
-  if (Object.prototype.hasOwnProperty.call(s, "now_playing")) nowPlaying = s.now_playing;
-  if (Object.prototype.hasOwnProperty.call(s, "stems")) paintStems(s.stems);
-  if (Object.prototype.hasOwnProperty.call(s, "range_fit")) paintRange(s.range_fit, s.profile);
-  paintQueue();
-  setStatus();
-}
-function paintVocal(pct) {
-  els.vocalPct.textContent = String(pct);
-  els.vocalRemain.textContent = String(100 - pct);
-  els.vocal.setAttribute("aria-valuetext", pct + " เปอร์เซ็นต์");
-  els.ringArc.style.strokeDashoffset = String(CIRC * (1 - pct / 100));
-}
-function paintEngine(engine) {
-  document.querySelectorAll(".seg button").forEach((b) => {
-    b.setAttribute("aria-pressed", String(b.dataset.engine === engine));
-  });
-  els.engineHint.textContent = ENGINE_HINTS[engine] || "";
-}
-function meterWidth(db) {
-  const v = Math.max(-90, Math.min(0, Number(db) || -90));
-  return ((v + 90) / 90) * 100;
-}
-function holdPeak(el, timerRef, setTimer) {
-  // Peak-hold marker: full brightness on a new peak, then fade over 1.5 s.
-  if (REDUCED_MOTION) { el.style.opacity = "0.9"; return; }
-  el.style.opacity = "0.9";
-  clearTimeout(timerRef());
-  setTimer(setTimeout(() => { el.style.opacity = "0.25"; }, 750));
-}
-function paintMeters(inDb, outDb) {
-  inDb = Math.max(-90, Number(inDb) || -90);
-  outDb = Math.max(-90, Number(outDb) || -90);
-  els.fillIn.style.width = meterWidth(inDb) + "%";
-  els.fillOut.style.width = meterWidth(outDb) + "%";
-  if (inDb >= peakInDb) {
-    peakInDb = inDb;
-    holdPeak(els.peakIn, () => peakInFade, (t) => { peakInFade = t; });
-  } else {
-    peakInDb = Math.max(inDb, peakInDb - 0.6);
-  }
-  if (outDb >= peakOutDb) {
-    peakOutDb = outDb;
-    holdPeak(els.peakOut, () => peakOutFade, (t) => { peakOutFade = t; });
-  } else {
-    peakOutDb = Math.max(outDb, peakOutDb - 0.6);
-  }
-  els.peakIn.style.left = "calc(" + meterWidth(peakInDb) + "% - 2px)";
-  els.peakOut.style.left = "calc(" + meterWidth(peakOutDb) + "% - 2px)";
-  els.dbIn.textContent = inDb.toFixed(0);
-  els.dbOut.textContent = outDb.toFixed(0);
-  els.barInAria.setAttribute("aria-valuenow", inDb.toFixed(0));
-  els.barOutAria.setAttribute("aria-valuenow", outDb.toFixed(0));
-}
-function paintLimiter(limiter) {
-  const gr = limiter && typeof limiter.gain_reduction_db === "number"
-    ? limiter.gain_reduction_db : null;
-  const active = !!(limiter && limiter.active) && gr !== null;
-  els.grChip.hidden = !active;
-  els.grChip.textContent = active ? ("GR " + gr.toFixed(1) + " dB") : "";
-}
-function paintKey(k) {
-  if (!k || !k.key) {
-    keyUpdatedAt = null;
-    els.keyName.textContent = "— รอเสียง —";
-    els.keyName.classList.add("empty");
-    els.keyMode.textContent = running ? "กำลังฟัง…" : "รอเสียงเข้า…";
-    els.camelotLine.hidden = true;
-    els.relativeLine.hidden = true;
-    paintChroma(null, []);
-    els.confFill.style.width = "0%";
-    els.confPct.textContent = "0%";
-    return;
-  }
-  els.keyName.textContent = k.key + " " + (k.mode || "");
-  els.keyName.classList.remove("empty");
-  // A queued song's key comes from its analysis: no live confidence or age.
-  const fromItem = k.source === "item";
-  els.keyMode.textContent = (k.mode === "minor" ? "ไมเนอร์" : "เมเจอร์")
-    + (fromItem ? (k.transpose ? " · เลื่อนคีย์ " + fmtShift(k.transpose) : " · คีย์ของเพลง") : "");
-  els.camelot.textContent = k.camelot || "–";
-  els.camelotLine.hidden = false;
-  const rel = relativeKeyName(k.key, k.mode);
-  if (rel) {
-    els.relativeKey.textContent = rel;
-    els.relativeLine.hidden = false;
-  } else {
-    els.relativeLine.hidden = true;
-  }
-  paintChroma(k.chroma, triadIndices(k.key, k.mode));
-  els.chromaBlock.hidden = fromItem;  // no live spectrum for a queued song
-  els.chromaBlock.nextElementSibling.hidden = fromItem;  // its legend
-  const known = typeof k.confidence === "number";
-  const conf = known ? Math.round(k.confidence * 100) : 0;
-  els.confFill.style.width = conf + "%";
-  els.confPct.textContent = known ? conf + "%" : "–";
-  keyUpdatedAt = fromItem ? null
-    : (typeof k.updated_at === "number" ? k.updated_at * 1000 : Date.now());
-  if (fromItem) els.keyAge.textContent = "–";
-}
-function paintRange(fit, profile) {
-  if (!fit || typeof fit.message !== "string") {
-    els.rangeMsg.innerHTML = "";
-    const label = document.createElement("span");
-    label.className = "range-label";
-    label.textContent = "ช่วงเสียง: ";
-    els.rangeMsg.appendChild(label);
-    els.rangeMsg.appendChild(document.createTextNode("ยังไม่ได้ตั้งช่วงเสียง (karaokelive range)"));
-    els.rangeMsg.classList.add("muted");
-    els.rangeChip.hidden = true;
-    els.rangeChip.textContent = "";
-    return;
-  }
-  els.rangeMsg.innerHTML = "";
-  const label = document.createElement("span");
-  label.className = "range-label";
-  label.textContent = "ช่วงเสียง: ";
-  els.rangeMsg.appendChild(label);
-  let text = fit.message;
-  if (fit.song_notes) text = fit.song_notes + " — " + fit.message;
-  else if (profile && profile.notes) text = profile.notes + " — " + fit.message;
-  if (fit.approximate) text += " (ประมาณ)";
-  els.rangeMsg.appendChild(document.createTextNode(text));
-  els.rangeMsg.classList.remove("muted");
-  const shift = Number(fit.shift) || 0;
-  if (shift !== 0) {
-    els.rangeChip.hidden = false;
-    els.rangeChip.textContent = shift < 0 ? ("ลด " + (-shift)) : ("เพิ่ม " + shift);
-    els.rangeChip.className = "range-chip " + (shift < 0 ? "down" : "up");
-  } else {
-    els.rangeChip.hidden = true;
-    els.rangeChip.textContent = "";
-  }
-}
-function tickAge() {
-  if (!keyUpdatedAt) { els.keyAge.textContent = "–"; return; }
-  const s = Math.max(0, Math.round((Date.now() - keyUpdatedAt) / 1000));
-  els.keyAge.textContent = s < 5 ? "เมื่อสักครู่" : s < 60 ? s + " วินาทีที่แล้ว"
-    : Math.floor(s / 60) + " นาทีที่แล้ว";
-}
-setInterval(tickAge, 1000);
-
-async function loadDevices() {
-  const { body } = await api("/api/devices");
-  const emptyLabel = demoMode ? "โหมดทดลอง: ใช้สัญญาณจำลอง" : "— ไม่พบอุปกรณ์ —";
-  const fill = (sel, rows, keep) => {
-    sel.innerHTML = "";
-    const ph = document.createElement("option");
-    ph.value = "";
-    ph.textContent = rows.length ? "— เลือกอุปกรณ์ —" : emptyLabel;
-    sel.appendChild(ph);
-    (Array.isArray(rows) ? rows : []).forEach((d) => {
-      const o = document.createElement("option");
-      o.value = d.name || "";
-      o.textContent = (d.name || "?") + " (" + (d.hostapi || "") + ")";
-      sel.appendChild(o);
-    });
-    if (keep) sel.value = keep;
-  };
-  fill(els.capture, body.input, els.capture.value);
-  fill(els.output, body.output, body.output);
-}
-async function postConfig(patch) {
-  const { ok, status, body } = await api("/api/config", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(patch),
-  });
-  if (!ok) showError(body.error || ("บันทึกไม่ได้ (HTTP " + status + ")"));
-  else { showError(null); applyState(body.state || body); }
-}
-async function toggle() {
-  showError(null);
-  const path = running ? "/api/stop" : "/api/start";
-  const { ok, body } = await api(path, { method: "POST" });
-  if (!ok) {
-    showError(body.error || "เริ่ม/หยุดไม่สำเร็จ");
-    if (body.devices) await loadDevices();
-  } else showError(null);
-  applyState(body.state || body);
-}
-function paintStems(st) {
-  const avail = !!(st && st.available);
-  els.btnDrums.disabled = !avail;
-  els.btnLoop.disabled = !avail;
-  els.vocalStem.disabled = !avail;
-  if (els.stemHint) els.stemHint.hidden = avail;
-  const drums = (st && typeof st.drums === "number") ? st.drums : 1;
-  const vocals = (st && typeof st.vocals === "number") ? st.vocals : 1;
-  const loop = (st && st.loop) || null;
-  const loopOn = !!(loop && loop.active);
-  stemState = { drums, vocals, loop_bars: loopOn ? (Number(loop.bars) || 4) : 0 };
-  els.btnDrums.setAttribute("aria-pressed", String(drums === 0));
-  els.btnLoop.setAttribute("aria-pressed", String(loopOn));
-  if (loopOn) {
-    els.loopRange.textContent = fmtDuration(loop.start_s) + " – " + fmtDuration(loop.end_s);
-    els.loopRange.classList.add("show");
-  } else {
-    els.loopRange.textContent = "";
-    els.loopRange.classList.remove("show");
-  }
-  const pct = Math.round(vocals * 100);
-  els.vocalStem.value = String(pct);
-  els.vocalStemVal.textContent = String(pct);
-  els.vocalStem.setAttribute("aria-valuetext", pct + " เปอร์เซ็นต์");
-}
-async function postPlayback() {
-  const { ok, status, body } = await api("/api/playback", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(stemState),
-  });
-  if (!ok) showError(body.error || ("สั่งเล่นกับเพลงไม่ได้ (HTTP " + status + ")"));
-  else { showError(null); paintStems(body); }
-}
-async function panic() {
-  showError(null);
-  closeQueue();
-  const { ok, status, body } = await api("/api/panic", { method: "POST" });
-  if (!ok) showError(body.error || ("หยุดเสียงทั้งหมดไม่ได้ (HTTP " + status + ")"));
-  else showError(null);
-  applyState(body);
-}
-
-els.capture.addEventListener("change", () => postConfig({ capture: els.capture.value }));
-els.output.addEventListener("change", () => postConfig({ output: els.output.value }));
-document.querySelectorAll(".seg button").forEach((b) => {
-  b.addEventListener("click", () => postConfig({ engine: b.dataset.engine }));
-});
-els.vocal.addEventListener("input", () => {
-  const pct = Number(els.vocal.value);
-  paintVocal(pct);
-  clearTimeout(vocalTimer);
-  vocalTimer = setTimeout(() => postConfig({ vocal_level: pct / 100 }), 250);
-});
-els.btnDrums.addEventListener("click", () => {
-  stemState.drums = stemState.drums === 0 ? 1 : 0;
-  postPlayback();
-});
-els.btnLoop.addEventListener("click", () => {
-  stemState.loop_bars = stemState.loop_bars ? 0 : 4;
-  postPlayback();
-});
-els.vocalStem.addEventListener("input", () => {
-  const pct = Math.max(0, Math.min(100, Number(els.vocalStem.value) || 0));
-  els.vocalStemVal.textContent = String(pct);
-  els.vocalStem.setAttribute("aria-valuetext", pct + " เปอร์เซ็นต์");
-  clearTimeout(stemSliderTimer);
-  stemSliderTimer = setTimeout(() => {
-    stemState.vocals = pct / 100;
-    postPlayback();
-  }, 250);
-});
-els.btnPanic.addEventListener("click", panic);
-els.btnStart.addEventListener("click", toggle);
-els.btnStop.addEventListener("click", toggle);
-const QUEUE_STATUS_TH = { pending: "รอคิว", rendering: "กำลังแยก", ready: "พร้อม", failed: "ผิดพลาด" };
-function fmtDuration(sec) {
-  if (sec === null || sec === undefined) return "-";
-  const t = Math.floor(Number(sec));
-  if (!isFinite(t) || t < 0) return "-";
-  return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
-}
-let queueSig = "";
-function queueSignature(items, liveId, liveShift) {
-  return JSON.stringify([(items || []).map((i) => [i.id, i.status, i.title, i.duration_s, i.error,
-    i.four_stems, i.transpose, i.auto_fit, i.key_label, i.target_key_label, i.target_camelot,
-    i.suggested_shift, i.transpose_state, i.transpose_error]), liveId || null, liveShift || 0]);
-}
-function fmtShift(n) { return n > 0 ? "+" + n : n < 0 ? "−" + (-n) : "0"; }
+const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
 const KEY_RANGE = 6;  // the panel offers -6..+6; the command line allows more
-function stepShift(current, delta) {
-  return Math.max(-KEY_RANGE, Math.min(KEY_RANGE, current + delta));
+const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const ENGINE_NAMES = { center: "ตัดเสียงกลาง", channel: "เลือกข้างเดียว", demucs: "demucs (AI)" };
+const ENGINE_HINTS = {
+  center: "หักเสียงที่อยู่กลางสเตอริโอออก ไม่ต้องติดตั้งเพิ่ม หน่วงน้อย",
+  channel: "สำหรับคลิปที่เสียงร้องอยู่ข้างเดียว จะเล่นเฉพาะข้างขวา",
+  demucs: "แยกเสียงร้องด้วย AI คุณภาพดีกว่า ต้องติดตั้ง torch กับ demucs และหน่วงกว่า",
+};
+
+const S = {
+  loaded: false, connected: true, view: location.hash === "#live" ? "live" : "queue",
+  running: false, demo: false, scene: null, engine: "center", capture: "", output: "",
+  level: 0.85, monoGuard: true, latency: 0,
+  meters: { in_db: -90, out_db: -90 }, limiter: null,
+  key: null, tempo: null, chord: null, fit: null, profile: null,
+  queue: [], now: null, stems: null,
+  error: null, problem: null, dismissed: null,
+  devices: { loaded: false, input: [], output: [], error: null },
+  cursor: null,   // the song the big card shows while nothing plays
+  sheetId: null,  // the song its options sheet is about
+};
+
+// How much of the original singer a queued song starts with; kept per browser.
+let vocalPref = 0;
+try {
+  const kept = Number(localStorage.getItem("karaokelive.vocals"));
+  if (Number.isFinite(kept) && kept >= 0 && kept <= 100) vocalPref = kept;
+} catch (_) { /* storage can be switched off */ }
+function keepVocalPref(value) {
+  vocalPref = value;
+  try { localStorage.setItem("karaokelive.vocals", String(value)); } catch (_) {}
 }
-function el(tag, className, text) {
+
+/* ---------------- small helpers ---------------- */
+function text(node, value) { if (node.textContent !== value) node.textContent = value; }
+function show(node, visible) { if (node.hidden === !!visible) node.hidden = !visible; }
+function attr(node, name, value) { if (node.getAttribute(name) !== String(value)) node.setAttribute(name, value); }
+function enable(node, on) { if (node.disabled === !!on) node.disabled = !on; }
+function el(tag, cls, content) {
   const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
+  if (cls) node.className = cls;
+  if (content !== undefined) node.textContent = content;
   return node;
 }
-function keyButton(act, className, text, label, disabled, onClick) {
-  const button = el("button", "q-btn " + className, text);
-  button.type = "button";
-  button.dataset.qact = act;
-  if (label) button.setAttribute("aria-label", label);
-  button.disabled = disabled;
-  button.addEventListener("click", onClick);
-  return button;
+function icon(name) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "i");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(ns, "use");
+  use.setAttribute("href", "#i-" + name);
+  svg.appendChild(use);
+  return svg;
 }
-// The key part of a queue row: what it is, what it becomes, and the controls.
-function keyBlock(item, isLive) {
-  const parts = [];
-  const shift = Number(item.transpose) || 0;
-  if (item.status === "pending" || item.status === "rendering") {
-    if (item.auto_fit) parts.push(el("div", "q-note", "จะเลื่อนคีย์ตามช่วงเสียงหลังแยกเสียง"));
-    else if (shift) parts.push(el("div", "q-note", "จะเลื่อนคีย์ " + fmtShift(shift) + " หลังแยกเสียง"));
-    return parts;
+function setIcon(button, name) { attr(button.querySelector("use"), "href", "#i-" + name); }
+function time(seconds) {
+  const t = Math.max(0, Math.floor(Number(seconds) || 0));
+  return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
+}
+function signed(n) { return n > 0 ? "+" + n : n < 0 ? "−" + (-n) : "0"; }
+function notes(value) { return String(value || "").replace(/-(?=[A-G])/, "–"); }
+function noteName(midi) {
+  const n = Math.round(midi);
+  return NOTES[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1);
+}
+function relativeKey(key, mode) {
+  const i = NOTES.indexOf(key);
+  if (i < 0) return "—";
+  return mode === "minor" ? NOTES[(i + 3) % 12] + " major" : NOTES[(i + 9) % 12] + " minor";
+}
+function announce(message) { $("announce").textContent = message; }
+function clampShift(n) { return Math.max(-KEY_RANGE, Math.min(KEY_RANGE, n)); }
+
+/* ---------------- queue logic ---------------- */
+const byId = (id) => S.queue.find((i) => i.id === id) || null;
+const playable = (i) => !!i && i.status === "ready" && (i.four_stems || !!i.instrumental);
+const transposable = (i) => !!i && (i.status === "pending" || i.status === "rendering"
+  || (i.status === "ready" && i.four_stems));
+function nextAfter(id) {
+  const list = S.queue;
+  const at = list.findIndex((i) => i.id === id);
+  for (let n = 1; n <= list.length; n++) {
+    const item = list[(at + n + list.length) % list.length];
+    if (item.id !== id && playable(item)) return item;
   }
-  if (item.status !== "ready" || !item.four_stems) return parts;
-  const line = el("div", "q-keyline");
-  if (item.key_label) {
-    line.appendChild(el("span", "", shift
-      ? item.key_label + " → " + item.target_key_label + " (" + fmtShift(shift) + ")"
-      : item.key_label));
-    if (item.target_camelot) line.appendChild(el("span", "q-camelot", item.target_camelot));
+  return null;
+}
+function focusSong() {
+  if (S.now) {
+    return byId(S.now.id) || { id: S.now.id, title: S.now.title, status: "ready", transpose: S.now.transpose };
+  }
+  const kept = byId(S.cursor);
+  return playable(kept) ? kept : (S.queue.find(playable) || null);
+}
+
+/* ---------------- talking to the panel ---------------- */
+async function request(path, body) {
+  try {
+    const res = await fetch(path, body === undefined ? undefined : {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    let data = {};
+    try { data = await res.json(); } catch (_) { /* not JSON */ }
+    return { ok: res.ok, status: res.status, data };
+  } catch (_) {
+    return { ok: false, status: 0, data: { error: "ติดต่อ karaoke-live ไม่ได้ ตรวจว่าโปรแกรมยังเปิดอยู่" } };
+  }
+}
+async function act(path, body, failure) {
+  const reply = await request(path, body || {});
+  if (reply.ok) S.problem = null;
+  else {
+    S.problem = reply.data.error || failure || ("ทำรายการไม่สำเร็จ (HTTP " + reply.status + ")");
+    S.dismissed = null;
+    if (reply.data.devices) takeDevices(reply.data.devices);
+  }
+  render();
+  return reply;
+}
+function apply(d) {
+  if (!d || typeof d !== "object") return;
+  const has = (k) => Object.prototype.hasOwnProperty.call(d, k);
+  if (has("running")) S.running = !!d.running;
+  if (has("demo")) S.demo = !!d.demo;
+  if (has("demo_scene") && d.demo_scene !== S.scene) {
+    const changed = S.scene !== null;
+    S.scene = d.demo_scene;
+    if (changed) { S.cursor = null; loadDevices(); refreshQueue(); }
+  }
+  if (has("engine")) S.engine = d.engine;
+  if (has("capture")) S.capture = d.capture;
+  if (has("output")) S.output = d.output;
+  if (has("vocal_level") && !liveSend.busy() && !held.has($("liveVocal"))) S.level = Number(d.vocal_level);
+  if (has("mono_guard")) S.monoGuard = !!d.mono_guard;
+  if (has("latency_ms")) S.latency = Number(d.latency_ms) || 0;
+  if (has("meters")) S.meters = d.meters;
+  if (has("limiter")) S.limiter = d.limiter;
+  if (has("key")) S.key = d.key;
+  if (has("tempo")) S.tempo = d.tempo;
+  if (has("chord")) S.chord = d.chord;
+  if (has("range_fit")) S.fit = d.range_fit;
+  if (has("profile")) S.profile = d.profile;
+  if (has("error")) {
+    if (d.error !== S.error && d.error) S.dismissed = null;
+    S.error = d.error;
+  }
+  if (has("queue")) S.queue = d.queue;
+  if (has("now_playing")) {
+    const was = S.now;
+    S.now = d.now_playing;
+    const left = was && !(S.now && S.now.id === was.id);
+    if (left) {
+      // A song that played out hands the card to the next one; a stopped one keeps it.
+      const done = !S.now && was.position_s >= was.duration_s - 1.5;
+      const next = done ? nextAfter(was.id) : null;
+      S.cursor = next ? next.id : was.id;
+    }
+    if (S.now && (!was || was.id !== S.now.id)) {
+      S.cursor = S.now.id;
+      $("line").scrollTop = 0;
+      announce("กำลังเล่น " + S.now.title);
+    }
+    if (!!was !== !!S.now) refreshQueue();
+  }
+  if (has("stems") && !mixSend.busy()) S.stems = d.stems;
+  if (has("queue_count") && S.loaded && d.queue_count !== S.queue.length) refreshQueue();
+}
+
+let pollTimer = null, polling = false, again = false;
+async function refreshQueue() {
+  if (polling) { again = true; return; }
+  polling = true;
+  do {
+    again = false;
+    const reply = await request("/api/queue");
+    if (reply.ok && Array.isArray(reply.data.items)) { S.queue = reply.data.items; S.loaded = true; }
+  } while (again);
+  polling = false;
+  render();
+  clearTimeout(pollTimer);
+  // The event stream only carries the queue's length; progress is asked for.
+  const busy = S.queue.some((i) => i.status === "rendering" || i.transpose_state === "rendering");
+  pollTimer = setTimeout(refreshQueue, busy ? 1000 : 3000);
+}
+function takeDevices(d) {
+  S.devices = { loaded: true, input: d.input || [], output: d.output || [], error: d.error || null };
+  fillSelect($("capture"), S.devices.input);
+  fillSelect($("output"), S.devices.output);
+}
+async function loadDevices() {
+  const reply = await request("/api/devices");
+  if (reply.ok) takeDevices(reply.data);
+  render();
+}
+function fillSelect(select, rows) {
+  select.textContent = "";
+  const first = el("option", "", rows.length ? "เลือกอุปกรณ์" : "ไม่พบอุปกรณ์");
+  first.value = "";
+  select.appendChild(first);
+  rows.forEach((d) => {
+    const option = el("option", "", d.name + (d.hostapi ? " (" + d.hostapi + ")" : ""));
+    option.value = d.name;
+    select.appendChild(option);
+  });
+}
+
+/* Sends the newest value only, one request at a time. */
+function latest(send) {
+  let working = false, waiting;
+  const push = async (value) => {
+    waiting = value;
+    if (working) return;
+    working = true;
+    while (waiting !== undefined) {
+      const now = waiting;
+      waiting = undefined;
+      await send(now);
+    }
+    working = false;
+    render();
+  };
+  push.busy = () => working;
+  return push;
+}
+const mixSend = latest(async (mix) => {
+  const reply = await act("/api/playback", mix, "ปรับเสียงเพลงไม่ได้");
+  if (reply.ok) S.stems = reply.data;
+});
+const liveSend = latest((level) => act("/api/live", { vocal_level: level }, "ปรับระดับตัดเสียงร้องไม่ได้"));
+function mix(change) {
+  if (!S.now || !S.stems || !S.stems.available) return;
+  const want = Object.assign({
+    drums: S.stems.drums, vocals: S.stems.vocals,
+    loop_bars: S.stems.loop && S.stems.loop.active ? 4 : 0,
+  }, change);
+  S.stems = Object.assign({}, S.stems, { drums: want.drums, vocals: want.vocals });
+  mixSend(want);
+  render();
+}
+
+/* ---------------- actions ---------------- */
+async function play(id) {
+  const item = byId(id);
+  if (!playable(item)) return;
+  if (S.now && S.now.id !== id) {
+    const stopped = await act("/api/queue/stop", {}, "หยุดเพลงเดิมไม่ได้");
+    if (!stopped.ok) return;
+    apply(stopped.data);
+  }
+  const body = { id };
+  if (item.four_stems) body.vocals = vocalPref / 100;
+  const reply = await act("/api/queue/play", body, "เล่นเพลงไม่ได้");
+  if (reply.ok) { setView("queue"); apply(reply.data); render(); }
+}
+async function stopSong() {
+  const reply = await act("/api/queue/stop", {}, "หยุดเพลงไม่ได้");
+  if (reply.ok) { apply(reply.data); render(); }
+}
+function playNext() {
+  const here = S.now ? nextAfter(S.now.id) : focusSong();
+  if (here) play(here.id);
+  else announce("ไม่มีเพลงถัดไปที่พร้อมเล่น");
+}
+async function toggleLive() {
+  const reply = await act(S.running ? "/api/stop" : "/api/start", {}, "เริ่มหรือหยุดเสียงสดไม่ได้");
+  if (reply.ok) { apply(reply.data); announce(S.running ? "เริ่มเสียงสดแล้ว" : "หยุดเสียงสดแล้ว"); render(); }
+}
+async function panic() {
+  $$("dialog[open]").forEach((d) => d.close());
+  const reply = await act("/api/panic", {}, "หยุดเสียงทั้งหมดไม่ได้");
+  if (reply.ok) { apply(reply.data); S.dismissed = null; announce("เงียบแล้ว"); render(); }
+}
+let wanted = null;  // a key change on its way, so quick presses add up
+async function transpose(id, change) {
+  const mine = { id, value: change.semitones };
+  wanted = change.semitones === undefined ? null : mine;
+  const reply = await act("/api/queue/transpose", Object.assign({ id }, change), "เลื่อนคีย์ไม่ได้");
+  if (reply.ok && reply.data.item) {
+    S.queue = S.queue.map((i) => (i.id === id ? reply.data.item : i));
+    const k = reply.data.item;
+    announce(k.transpose ? "เลื่อนคีย์ " + signed(k.transpose) : "คีย์เดิม");
+  }
+  if (wanted === mine) wanted = null;
+  render();
+  refreshQueue();
+}
+function shiftBy(item, delta) {
+  if (!transposable(item)) return;
+  const base = wanted && wanted.id === item.id ? wanted.value : item.transpose || 0;
+  const next = delta === 0 ? 0 : clampShift(base + delta);
+  if (next !== base || (delta === 0 && item.auto_fit)) transpose(item.id, { semitones: next });
+}
+function toggleAuto(item) {
+  if (!transposable(item)) return;
+  transpose(item.id, item.auto_fit ? { semitones: item.transpose || 0 } : { auto: true });
+}
+async function addSong(form) {
+  const input = form.querySelector("input");
+  const source = input.value.trim();
+  const sheetNote = $("addProblem");
+  if (!source) { input.focus(); announce("วางที่อยู่ไฟล์เพลงก่อน"); return; }
+  const reply = await act("/api/queue/add", { source }, "เพิ่มเพลงไม่ได้");
+  show(sheetNote, !reply.ok);
+  if (!reply.ok) { text(sheetNote, S.problem); return; }
+  input.value = "";
+  announce("เพิ่ม " + reply.data.item.title + " แล้ว");
+  if ($("addSheet").open) $("addSheet").close();
+  refreshQueue();
+}
+async function runQueue() {
+  const reply = await act("/api/queue/run", {}, "เริ่มแยกเสียงไม่ได้");
+  if (reply.ok) { announce("เริ่มแยกเสียง"); if ($("addSheet").open) $("addSheet").close(); }
+  refreshQueue();
+}
+async function removeSong(id) {
+  const reply = await act("/api/queue/remove", { id }, "ลบเพลงไม่ได้");
+  if (!reply.ok) return false;
+  S.queue = reply.data.items;
+  render();
+  return true;
+}
+async function retrySong(item) {
+  if (!(await removeSong(item.id))) return;
+  const added = await act("/api/queue/add", { source: item.source, title: item.title }, "เพิ่มเพลงกลับไม่ได้");
+  if (added.ok) await runQueue();
+}
+
+/* ---------------- sheets ---------------- */
+let opener = null;
+function openSheet(dialog) {
+  if (dialog.open) return;
+  opener = document.activeElement;
+  dialog.showModal();
+}
+function openSong(id) {
+  S.sheetId = id;
+  $("songDetails").open = false;
+  disarm();
+  paintSheet();
+  openSheet($("songSheet"));
+}
+let armTimer = null;
+function disarm() {
+  clearTimeout(armTimer);
+  $("sheetRemove").classList.remove("armed");
+  text($("sheetRemove"), "ลบออกจากคิว");
+}
+
+/* ---------------- painting ---------------- */
+let queued = false;
+function render() {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => { queued = false; paint(); });
+}
+function paint() {
+  paintChrome();
+  paintBanner();
+  if (S.view === "queue") paintLine(); else paintLive();
+  paintAside();
+  paintSettings();
+  if ($("songSheet").open) paintSheet();
+}
+function setView(view) {
+  if (S.view === view) return;
+  S.view = view;
+  history.replaceState(null, "", view === "live" ? "#live" : location.pathname);
+  if (view === "live") loadDevices();
+  render();
+}
+function paintChrome() {
+  $$("[data-view]").forEach((b) => attr(b, "aria-pressed", b.dataset.view === S.view));
+  $$("[data-view=live] .onair").forEach((dot) => show(dot, S.running));
+  text($("tabQueue"), S.queue.length ? "คิวเพลง (" + S.queue.length + ")" : "คิวเพลง");
+  show($("demoBadge"), S.demo);
+  show($("viewQueue"), S.view === "queue");
+  show($("viewLive"), S.view === "live");
+  document.body.classList.toggle("live-view", S.view === "live");
+}
+function summary(message) {
+  let short = String(message).split("\n")[0].split(" — ")[0].split(/\s+(?:ติดตั้ง\S*ด้วย|ติดตั้งใหม่ด้วย|อัปเกรดด้วย)/)[0];
+  short = short.replace(/\s*\([\x20-\x7e]{12,}\)?$/, "");
+  return short.length > 110 ? short.slice(0, 107) + "…" : short;
+}
+function paintBanner() {
+  const message = !S.connected ? "ขาดการติดต่อกับ karaoke-live กำลังลองใหม่" : (S.problem || S.error);
+  // The live card already says why live sound cannot start; once is enough.
+  const said = S.view === "live" && S.connected ? liveProblem() : null;
+  const visible = !!message && message !== S.dismissed && !(said && said.say === summary(message));
+  show($("banner"), visible);
+  if (!visible) return;
+  const short = summary(message);
+  if ($("bannerDetail").textContent !== message) {
+    $("bannerDetail").textContent = message;
+    $("bannerDetail").hidden = true;
+    attr($("bannerMore"), "aria-expanded", false);
+  }
+  text($("bannerText"), short);
+  show($("bannerMore"), short !== message);
+  show($("bannerClose"), S.connected);
+}
+
+function fitWords(fit, profile, approximate) {
+  if (!profile) return { tone: "", main: "ยังไม่ได้ตั้งช่วงเสียง", sub: "ดูวิธีตั้งในหน้าตั้งค่า" };
+  if (!fit) return { tone: "", main: "ยังไม่รู้ช่วงเสียงของเพลง", sub: "คุณ " + notes(profile.notes) };
+  const n = Math.abs(Number(fit.shift) || 0);
+  const sub = (fit.song_notes ? "เพลง " + notes(fit.song_notes) + " · " : "") + "คุณ " + notes(profile.notes)
+    + (approximate || fit.approximate ? " (ประมาณ)" : "");
+  if (fit.verdict === "too_high") return { tone: "warn", main: "สูงเกินช่วงเสียง " + n + " ครึ่งเสียง", sub };
+  if (fit.verdict === "too_low") return { tone: "warn", main: "ต่ำเกินช่วงเสียง " + n + " ครึ่งเสียง", sub };
+  return { tone: "ok", main: "เข้าช่วงเสียงคุณ", sub };
+}
+function paintFit(box, words) {
+  const cls = "fit " + words.tone;
+  if (box.className !== cls) box.className = cls;
+  text(box.querySelector("b"), words.main);
+  text(box.querySelector("small"), words.sub || "");
+}
+
+function paintLine() {
+  const empty = S.loaded && !S.queue.length && !S.now;
+  const song = focusSong();
+  show($("loading"), !S.loaded);
+  show($("empty"), empty);
+  show($("line"), S.loaded && !empty);
+  const waiting = S.loaded && !empty && !song;
+  show($("idle"), waiting);
+  if (waiting) {
+    const working = S.queue.some((i) => i.status === "rendering" && i.progress);
+    text($("idleText"), working ? "กำลังแยกเสียงอยู่ เพลงแรกที่เสร็จจะขึ้นตรงนี้"
+      : "กด แยกเสียงเพลงที่รอ แล้วรอให้ขึ้นว่าพร้อม");
+  }
+  if (!S.loaded || empty) return;
+  show($("station"), !!song);
+  if (song) paintStation(song);
+  paintRows(song);
+}
+
+function paintStation(song) {
+  const playing = !!(S.now && S.now.id === song.id);
+  const station = $("station");
+  station.classList.toggle("playing", playing);
+  text($("songTitle"), song.title || song.id);
+  $("songTitle").title = song.title || "";
+  text($("songTag"), playing ? "กำลังเล่น" : "พร้อมเล่น");
+
+  const shift = song.transpose || 0;
+  const sounding = playing ? S.now.transpose || 0 : shift;
+  const heard = playing && S.key && S.key.source === "item" && S.key.key ? S.key : null;
+  const target = heard ? heard.key + " " + heard.mode : song.target_key_label;
+  const camelot = heard ? heard.camelot : song.target_camelot;
+  const known = !!target;
+  const moved = known && sounding !== 0 && !!song.key_label;
+  show($("keyFrom"), moved);
+  $("keyArrow").style.display = moved ? "" : "none";
+  text($("keyFrom"), song.key_label || "");
+  text($("keyTo"), known ? target : "ไม่ทราบคีย์");
+  $("keyTo").classList.toggle("unknown", !known);
+  show($("keyCamelot"), !!camelot);
+  text($("keyCamelot"), camelot || "");
+
+  let words;
+  let retry = false;
+  if (song.transpose_state === "rendering") {
+    words = { tone: "busy", main: "กำลังเลื่อนคีย์…",
+      sub: playing ? "เป็น " + (song.target_key_label || signed(shift)) + " แล้วสลับให้เอง" : "เสร็จแล้วใช้ได้ทันที" };
+  } else if (shift && (song.transpose_state === "failed" || song.transpose_state === "missing")) {
+    retry = true;
+    words = { tone: "bad", main: song.transpose_state === "failed" ? "เลื่อนคีย์ไม่สำเร็จ" : "ยังไม่ได้สร้างเสียงคีย์นี้", sub: "" };
+    $("keyRetry").title = song.transpose_error || "";
   } else {
-    line.appendChild(el("span", "", "ไม่ทราบคีย์" + (shift ? " (เลื่อน " + fmtShift(shift) + ")" : "")));
+    words = fitWords(playing ? S.fit : song.fit, S.profile);
   }
-  if (item.transpose_state === "rendering") line.appendChild(el("span", "q-chip q-keyjob", "กำลังเลื่อนคีย์"));
-  parts.push(line);
-  const playing = isLive && nowPlaying ? Number(nowPlaying.transpose) || 0 : shift;
-  if (playing !== shift) {
-    parts.push(el("div", "q-note", "ตอนนี้ยังเล่น" + (playing ? "คีย์ " + fmtShift(playing) : "คีย์เดิม")
-      + (item.transpose_state === "rendering" ? " และจะสลับให้เมื่อเสร็จ" : "")));
+  paintFit($("fit"), words);
+  show($("keyRetry"), retry);
+
+  const can = transposable(song);
+  const label = $("keyShift");
+  const wording = shift ? signed(shift) : "คีย์เดิม";
+  if (label.dataset.v !== wording) {
+    label.dataset.v = wording;
+    label.textContent = wording;
+    if (shift) label.appendChild(el("span", "unit", " ครึ่งเสียง"));
   }
-  if (item.transpose_state === "failed" || item.transpose_state === "missing") {
-    const problem = el("div", "q-keyerr");
-    problem.appendChild(el("span", "", item.transpose_state === "failed"
-      ? (item.transpose_error || "เลื่อนคีย์ไม่สำเร็จ") : "ยังไม่ได้สร้างเสียงคีย์นี้"));
-    problem.appendChild(keyButton("retry", "", "ลองอีกครั้ง", null, false,
-      () => queueTranspose(item.id, { semitones: stepShift(shift, 0) })));
-    parts.push(problem);
+  enable($("keyDown"), can && shift > -KEY_RANGE);
+  enable($("keyUp"), can && shift < KEY_RANGE);
+  enable($("keyAuto"), can && typeof song.suggested_shift === "number");
+  attr($("keyAuto"), "aria-pressed", !!song.auto_fit);
+  $("keyAuto").title = !S.profile ? "ต้องตั้งช่วงเสียงก่อน"
+    : typeof song.suggested_shift === "number" ? "แนะนำ " + signed(song.suggested_shift) : "ยังไม่รู้ช่วงเสียงของเพลง";
+
+  const length = playing ? Number(S.now.duration_s) || 0 : Number(song.duration_s) || 0;
+  const at = playing ? Number(S.now.position_s) || 0 : 0;
+  text($("posNow"), time(at));
+  text($("posEnd"), length ? time(length) : "–:––");
+  $("posBar").firstElementChild.style.width = (length ? Math.min(100, at / length * 100) : 0).toFixed(2) + "%";
+  attr($("posBar"), "aria-valuemax", Math.round(length));
+  attr($("posBar"), "aria-valuenow", Math.round(at));
+  attr($("posBar"), "aria-valuetext", time(at) + " จาก " + time(length));
+
+  const go = $("btnPlay");
+  setIcon(go, playing ? "stop" : "play");
+  text(go.querySelector("span"), playing ? "หยุด" : "เล่น");
+
+  const stems = playing ? S.stems && S.stems.available : !!song.four_stems;
+  const fader = $("songVocal");
+  const vocals = playing && S.stems ? Math.round(S.stems.vocals * 100) : vocalPref;
+  if (!held.has(fader)) paintRange(fader, vocals);
+  const shown = held.has(fader) ? Number(fader.value) : vocals;
+  const said = !stems ? "ปรับไม่ได้" : shown === 0 ? "ปิด" : shown === 100 ? "เต็ม" : shown + "%";
+  text($("songVocalOut"), said);
+  attr(fader, "aria-valuetext", said);
+  enable(fader, stems);
+  $$("button", $("songEnds")).forEach((b) => {
+    enable(b, stems);
+    attr(b, "aria-pressed", stems && Number(b.dataset.v) === shown);
+  });
+  const live = playing && stems;
+  enable($("btnDrums"), live);
+  attr($("btnDrums"), "aria-pressed", live && S.stems.drums === 0);
+  const loop = live && S.stems.loop && S.stems.loop.active ? S.stems.loop : null;
+  const beat = !!(S.tempo && S.tempo.bpm);
+  enable($("btnLoop"), live && (beat || !!loop));
+  attr($("btnLoop"), "aria-pressed", !!loop);
+  show($("loopSpan"), !!loop);
+  if (loop) text($("loopSpan"), time(loop.start_s) + "–" + time(loop.end_s));
+  $("btnDrums").title = live ? "" : "ใช้ได้ตอนเพลงเล่นอยู่";
+  $("btnLoop").title = !live ? "ใช้ได้ตอนเพลงเล่นอยู่" : beat ? "" : "เพลงนี้ไม่มีข้อมูลจังหวะ";
+  const plain = !song.four_stems && song.status === "ready";
+  show($("songNote"), plain);
+  if (plain) text($("songNote"), "เพลงนี้ไม่ได้แยกเป็น 4 ส่วน จึงปรับคีย์ เสียงร้อง และกลองไม่ได้ ลบแล้วเพิ่มใหม่");
+}
+function paintRange(input, value) {
+  if (Number(input.value) !== value) input.value = String(value);
+  const span = Number(input.max) - Number(input.min);
+  input.style.setProperty("--v", (span ? value / span * 100 : 0) + "%");
+}
+
+function rowState(item, next) {
+  if (item.status === "failed") return "bad";
+  if (item.status === "pending") return "wait";
+  if (item.status === "rendering" || item.transpose_state === "rendering") return next ? "busy next" : "busy";
+  return next ? "next" : "ready";
+}
+function metaParts(item, next) {
+  const parts = [];
+  const add = (cls, content) => parts.push([cls, content]);
+  const wish = item.auto_fit ? "เลื่อนตามช่วงเสียงเมื่อพร้อม" : item.transpose ? "เลื่อนคีย์ " + signed(item.transpose) + " เมื่อพร้อม" : "";
+  if (item.status === "pending") {
+    add("", "รอแยกเสียง");
+    if (wish) add("", wish);
+  } else if (item.status === "rendering") {
+    const p = item.progress;
+    if (!p) add("working", "แยกเสียงยังไม่เสร็จ");
+    else if (p.percent === null || p.percent === undefined) add("working", "กำลังแยกเสียง · ผ่านไป " + time(p.elapsed_s));
+    else if (p.percent >= 100) add("working", "กำลังเก็บไฟล์…");
+    else { add("working", "กำลังแยกเสียง " + p.percent + "%"); add("mini", p.percent); }
+  } else if (item.status === "failed") {
+    add("icon", "warn");
+    add("failed", "แยกเสียงไม่สำเร็จ: " + (item.error_summary || "ดูสาเหตุในรายละเอียด"));
+  } else {
+    if (next) add("nexttag", "เพลงถัดไป");
+    const shift = item.transpose || 0;
+    if (item.transpose_state === "rendering") {
+      add("working", "กำลังเลื่อนคีย์" + (item.target_key_label ? "เป็น " + item.target_key_label : "") + "…");
+      return parts;
+    }
+    if (!item.key_label) add("", "ไม่ทราบคีย์");
+    else if (!shift) add("", item.key_label + " · คีย์เดิม");
+    else add("moved", [item.key_label + " → ", item.target_key_label]);
+    if (shift && item.transpose_state === "failed") add("failed", "เลื่อนคีย์ไม่สำเร็จ");
+    else add("dur", item.duration_s ? time(item.duration_s) : "");
   }
-  const controls = el("div", "q-keyctl");
-  controls.appendChild(keyButton("down", "q-step", "−", "ลดคีย์", shift <= -KEY_RANGE,
-    () => queueTranspose(item.id, { semitones: stepShift(shift, -1) })));
-  controls.appendChild(keyButton("up", "q-step", "+", "เพิ่มคีย์", shift >= KEY_RANGE,
-    () => queueTranspose(item.id, { semitones: stepShift(shift, 1) })));
-  const suggested = typeof item.suggested_shift === "number" ? item.suggested_shift : null;
-  const fit = keyButton("fit", "q-fit",
-    "ตามช่วงเสียง" + (suggested === null ? "" : " (" + fmtShift(suggested) + ")"),
-    null, suggested === null, () => queueTranspose(item.id, { auto: true }));
-  if (suggested === null) fit.title = "ต้องตั้งช่วงเสียงก่อน (karaokelive range)";
-  controls.appendChild(fit);
-  parts.push(controls);
   return parts;
 }
-function updateLiveProgress() {
-  // Progress-only touch-up: no DOM rebuild, so focused buttons keep focus.
-  if (!nowPlaying || !nowPlaying.id) return;
-  const row = els.queueList.querySelector('[data-qid="' + nowPlaying.id + '"]');
-  if (!row) return;
-  const durN = Number(nowPlaying.duration_s) || 0;
-  const posN = Math.max(0, Number(nowPlaying.position_s) || 0);
-  const fill = row.querySelector(".qp-fill");
-  const tm = row.querySelector(".qp-time");
-  const bar = row.querySelector(".q-prog");
-  if (fill) fill.style.width = (durN > 0 ? Math.min(100, (posN / durN) * 100) : 0).toFixed(1) + "%";
-  if (tm) tm.textContent = fmtDuration(posN) + " / " + fmtDuration(durN);
-  if (bar) bar.setAttribute("aria-valuenow", String(Math.round(Math.min(posN, durN))));
+const rows = new Map();  // id -> li
+function makeRow(id) {
+  const li = el("li");
+  li.dataset.id = id;
+  const dot = el("div", "dot");
+  dot.setAttribute("aria-hidden", "true");
+  const row = el("div", "row");
+  const words = el("div", "n");
+  words.append(el("b"), el("div", "meta"));
+  const go = el("button", "rowplay");
+  go.type = "button";
+  go.append(icon("play"), document.createTextNode("เล่น"));
+  go.addEventListener("click", () => play(id));
+  const why = el("button", "rowwhy", "รายละเอียด");
+  why.type = "button";
+  why.addEventListener("click", () => openSong(id));
+  const more = el("button", "icon more");
+  more.type = "button";
+  more.setAttribute("aria-haspopup", "dialog");
+  more.appendChild(icon("dots"));
+  more.addEventListener("click", () => openSong(id));
+  row.append(words, go, why, more);
+  li.append(dot, row);
+  return li;
 }
-function paintQueue() {
-  const n = queueItems.length;
-  els.queueCount.hidden = n === 0;
-  els.queueCount.textContent = String(n);
-  els.queueTitle.textContent = "คิวเพลง (" + n + ")";
-  els.queueEmpty.hidden = n !== 0;
-  const liveId = nowPlaying && nowPlaying.id;
-  const sig = queueSignature(queueItems, liveId, nowPlaying && nowPlaying.transpose);
-  if (sig === queueSig && els.queueList.children.length === (n || 0) + 0) {
-    updateLiveProgress();
+function paintRows(song) {
+  const at = song ? S.queue.findIndex((i) => i.id === song.id) : -1;
+  const after = S.queue.slice(at + 1);
+  const before = at > 0 ? S.queue.slice(0, at) : [];
+  const next = song ? nextAfter(song.id) : null;
+  // The song that plays next sits right under the card, even when others that
+  // are not ready yet, or the start of the queue, come between.
+  const rest = (list) => list.filter((i) => !next || i.id !== next.id).map((i) => i.id);
+  const order = (next ? [next.id] : []).concat(rest(after));
+  const earlier = rest(before);
+  if (earlier.length) order.push("", ...earlier);
+  for (const [id, li] of rows) {
+    if (!order.includes(id)) { li.remove(); rows.delete(id); }
+  }
+  const nodes = order.map((id) => {
+    let li = rows.get(id);
+    if (!li) {
+      if (id === "") { li = el("li", "wrap"); li.appendChild(el("span", "", "วนกลับต้นคิว")); }
+      else li = makeRow(id);
+      rows.set(id, li);
+    }
+    if (id === "") return li;
+    const item = byId(id);
+    const isNext = !!next && next.id === id;
+    const cls = rowState(item, isNext);
+    if (li.className !== cls) li.className = cls;
+    text(li.querySelector("b"), item.title || item.id);
+    li.querySelector("b").title = item.title || "";
+    const parts = metaParts(item, isNext);
+    const meta = li.querySelector(".meta");
+    const sign = JSON.stringify(parts);
+    if (meta.dataset.sign !== sign) {
+      meta.dataset.sign = sign;
+      meta.textContent = "";
+      parts.forEach(([kind, content]) => {
+        if (kind === "icon") meta.appendChild(icon(content));
+        else if (kind === "mini") {
+          const bar = el("div", "mini");
+          bar.setAttribute("aria-hidden", "true");
+          bar.appendChild(el("i")).style.width = content + "%";
+          meta.appendChild(bar);
+        } else if (kind === "moved") {
+          const keys = el("span");
+          keys.append(el("span", "was", content[0]), document.createTextNode(content[1]));
+          meta.appendChild(keys);
+        } else if (content) meta.appendChild(el("span", kind, content));
+      });
+    }
+    show(li.querySelector(".rowplay"), playable(item));
+    show(li.querySelector(".rowwhy"), item.status === "failed");
+    attr(li.querySelector(".rowplay"), "aria-label", "เล่น " + item.title);
+    attr(li.querySelector(".rowwhy"), "aria-label", "รายละเอียดของ " + item.title);
+    attr(li.querySelector(".more"), "aria-label", "ตัวเลือกของ " + item.title);
+    show(li.querySelector(".more"), item.status !== "failed");
+    return li;
+  });
+  const line = $("line");
+  const now = Array.from(line.children).slice(1);
+  if (now.length !== nodes.length || nodes.some((li, i) => now[i] !== li)) {
+    const active = document.activeElement;
+    nodes.forEach((li) => line.appendChild(li));
+    if (active && line.contains(active) && document.activeElement !== active) active.focus({ preventScroll: true });
+  }
+}
+
+function liveProblem() {
+  const d = S.devices;
+  if (S.running || !d.loaded) return null;
+  if (d.error) {
+    return { title: "ยังใช้เสียงสดไม่ได้", say: summary(d.error), detail: d.error, action: "ตรวจอีกครั้ง", run: loadDevices };
+  }
+  if (!d.input.length || !d.output.length) {
+    if (S.demo && S.scene === null) return null;
+    return { title: "ไม่พบอุปกรณ์เสียง", say: "เสียบหรือเปิดอุปกรณ์เสียง แล้วตรวจอีกครั้ง", action: "ตรวจอีกครั้ง", run: loadDevices };
+  }
+  if (!S.demo && (!S.capture || !S.output)) {
+    return { title: "ยังไม่ได้เลือกอุปกรณ์", say: "เลือกอุปกรณ์รับเสียงเข้าและเล่นเสียงออกก่อน", action: "เลือกอุปกรณ์", run: () => openSheet($("settings")) };
+  }
+  return null;
+}
+function levelCeiling() { return S.engine === "center" && S.monoGuard ? 85 : 100; }
+function paintLive() {
+  const problem = liveProblem();
+  document.body.classList.toggle("live-problem", !!problem);
+  $("liveCard").classList.toggle("on", S.running);
+  text($("liveTag"), S.running ? "กำลังทำงาน" : "หยุดอยู่");
+  show($("liveSign"), !problem);
+  show($("liveProblem"), !!problem);
+  show($("readout"), !problem);
+  if (problem) {
+    text($("problemTitle"), problem.title);
+    text($("problemText"), problem.say);
+    text($("problemAction"), problem.action);
+    $("problemAction").onclick = problem.run;
+    show($("problemMore"), !!problem.detail);
+    text($("problemDetail"), problem.detail || "");
+  }
+  const key = S.running && S.key && S.key.key ? S.key : null;
+  text($("liveKey"), key ? key.key + " " + key.mode : S.running ? "กำลังฟัง…" : "—");
+  $("liveKey").classList.toggle("unknown", !key);
+  show($("liveCamelot"), !!(key && key.camelot));
+  text($("liveCamelot"), key ? key.camelot : "");
+  let words;
+  if (!S.running) words = { tone: "", main: "กด เริ่ม เพื่อฟังคีย์", sub: S.profile ? "คุณ " + notes(S.profile.notes) : "" };
+  else if (!S.fit && S.profile) words = { tone: "busy", main: "กำลังฟังช่วงเสียงของเพลง…", sub: "ใช้เวลาราว 8 วินาที" };
+  else words = fitWords(S.fit, S.profile, true);
+  paintFit($("liveFit"), words);
+  const tempo = S.running && S.tempo && S.tempo.bpm;
+  text($("liveBpm"), tempo ? Math.round(tempo) + " BPM" : "—");
+  text($("liveChord"), S.running && S.chord && S.chord !== "?" ? S.chord : "—");
+  text($("liveRelative"), key ? relativeKey(key.key, key.mode) : "—");
+  text($("liveSure"), key && typeof key.confidence === "number" ? Math.round(key.confidence * 100) + "%" : "—");
+  const go = $("btnLive");
+  setIcon(go, S.running ? "stop" : "play");
+  text(go.querySelector("span"), S.running ? "หยุด" : "เริ่ม");
+  enable(go, !problem);
+
+  const fader = $("liveVocal");
+  const fixed = S.engine === "channel";
+  const ceiling = levelCeiling();
+  if (Number(fader.max) !== ceiling) fader.max = String(ceiling);
+  const level = fixed ? ceiling : Math.min(ceiling, Math.round(S.level * 100));
+  if (!held.has(fader)) paintRange(fader, level);
+  const shown = held.has(fader) ? Number(fader.value) : level;
+  const said = fixed ? "ปรับไม่ได้" : shown === 0 ? "ไม่ตัด" : shown + "%";
+  text($("liveVocalOut"), said);
+  attr(fader, "aria-valuetext", said);
+  enable(fader, !fixed);
+  $$("button", $("liveEnds")).forEach((b) => {
+    enable(b, !fixed);
+    attr(b, "aria-pressed", !fixed && levelFor(b.dataset.l) === shown);
+  });
+  const note = fixed ? "วิธีเลือกข้างเดียวเล่นแต่ข้างดนตรี จึงไม่มีระดับให้ปรับ"
+    : ceiling < 100 ? "วิธีตัดเสียงกลางตัดได้ถึง 85% เพื่อไม่ให้เสียงหายเมื่อฟังแบบโมโน" : "";
+  show($("liveNote"), !!note);
+  text($("liveNote"), note);
+}
+function levelFor(name) {
+  const top = levelCeiling();
+  return name === "none" ? 0 : name === "full" ? top : 50;
+}
+
+function paintAside() {
+  const live = S.view === "live";
+  const empty = S.loaded && !S.queue.length && !S.now;
+  show($("addPanel"), !live && !empty);
+  show($("devicePanel"), live);
+  text($("factIn"), S.capture || "ยังไม่ได้เลือก");
+  text($("factOut"), S.output || "ยังไม่ได้เลือก");
+  $("factIn").title = S.capture || "";
+  $("factOut").title = S.output || "";
+  text($("factEngine"), ENGINE_NAMES[S.engine] || S.engine);
+  text($("factLatency"), S.running && S.latency ? Math.round(S.latency) + " ms" : "—");
+  const pending = S.queue.filter((i) => i.status === "pending" || (i.status === "rendering" && !i.progress)).length;
+  $$("[data-run]").forEach((b) => {
+    enable(b, pending > 0);
+    text(b, pending ? "แยกเสียงเพลงที่รอ (" + pending + ")" : "แยกเสียงเพลงที่รอ");
+  });
+  $$("[data-queue-only]").forEach((n) => show(n, !live));
+  paintLanes(live);
+  const sounding = S.running || !!S.now;
+  show($("meterIn"), live);
+  paintMeter($("meterIn"), sounding ? S.meters.in_db : null);
+  paintMeter($("meterOut"), sounding ? S.meters.out_db : null);
+  const cut = S.limiter && S.limiter.active ? Math.abs(S.limiter.gain_reduction_db) : 0;
+  $("limiter").classList.toggle("active", sounding && cut > 0);
+  text($("limiter"), sounding && cut > 0 ? "กันเสียงเกิน: ลดลง " + cut.toFixed(1) + " dB" : "กันเสียงเกิน: ไม่ได้ทำงาน");
+}
+function paintMeter(line, db) {
+  const quiet = db === null || db === undefined || db <= -89;
+  const value = quiet ? -60 : Math.max(-60, Math.min(0, Number(db)));
+  const fill = line.querySelector("i");
+  fill.style.width = ((value + 60) / 60 * 100).toFixed(1) + "%";
+  fill.classList.toggle("hot", value > -6);
+  attr(line.querySelector(".meter"), "aria-valuenow", Math.round(value));
+  text(line.lastElementChild, quiet ? "เงียบ" : "−" + Math.round(-value) + " dB");
+}
+function paintLanes(live) {
+  const song = live ? null : focusSong();
+  const playing = !!(song && S.now && S.now.id === song.id);
+  const fit = live ? (S.running ? S.fit : null) : playing ? S.fit : song ? song.fit : null;
+  text($("rangeTitle"), live ? "ช่วงเสียงที่ได้ยินกับของคุณ" : "ช่วงเสียงเพลงนี้กับของคุณ");
+  const mine = S.profile;
+  show($("lanes"), !!mine);
+  show($("rangeNote"), !mine);
+  if (!mine) { text($("rangeNote"), "ยังไม่ได้ตั้งช่วงเสียง ตั้งด้วยคำสั่ง karaokelive range"); return; }
+  const have = !!(fit && typeof fit.song_low === "number");
+  const low = Math.min(mine.low, have ? fit.song_low : mine.low) - 3;
+  const high = Math.max(mine.high, have ? fit.song_high : mine.high) + 3;
+  const place = (node, from, to) => {
+    node.style.left = ((from - low) / (high - low) * 100).toFixed(1) + "%";
+    node.style.width = (Math.max(0, to - from) / (high - low) * 100).toFixed(1) + "%";
+  };
+  place($("lanes").querySelector(".you i"), mine.low, mine.high);
+  text($("youNotes"), noteName(mine.low) + "–" + noteName(mine.high));
+  const [body, under, over] = $$(".lane.song i", $("lanes"));
+  show(body, have); show(under, have && fit.song_low < mine.low); show(over, have && fit.song_high > mine.high);
+  text($("songRowName"), live ? "ที่ได้ยิน (ประมาณ)" : song && song.transpose ? "เพลง หลังเลื่อนคีย์" : "เพลง");
+  text($("songNotes"), have ? noteName(fit.song_low) + "–" + noteName(fit.song_high) : "ยังไม่รู้");
+  if (!have) return;
+  place(body, fit.song_low, fit.song_high);
+  if (!under.hidden) place(under, fit.song_low, Math.min(mine.low, fit.song_high));
+  if (!over.hidden) place(over, Math.max(mine.high, fit.song_low), fit.song_high);
+}
+
+function paintSettings() {
+  const d = S.devices;
+  show($("setLocked"), S.running);
+  show($("setProblem"), d.loaded && (!!d.error || !d.input.length || !d.output.length));
+  text($("setProblem"), d.error ? summary(d.error) : "ไม่พบอุปกรณ์เสียง");
+  show($("setMore"), !!d.error);
+  text($("setDetail"), d.error || "");
+  [["capture", S.capture], ["output", S.output]].forEach(([id, value]) => {
+    const select = $(id);
+    if (document.activeElement !== select && select.value !== value) select.value = value || "";
+    enable(select, !S.running && select.options.length > 1);
+  });
+  $$("button", $("engines")).forEach((b) => {
+    attr(b, "aria-pressed", b.dataset.engine === S.engine);
+    enable(b, !S.running);
+  });
+  text($("engineHint"), ENGINE_HINTS[S.engine] || "");
+  text($("profileNotes"), S.profile ? notes(S.profile.notes) : "ยังไม่ได้ตั้ง");
+  text($("overlayLink"), location.origin + "/overlay");
+  show($("demoBlock"), S.demo && S.scene !== null);
+  $$("button", $("scenes")).forEach((b) => attr(b, "aria-pressed", b.dataset.scene === S.scene));
+}
+
+function paintSheet() {
+  const item = byId(S.sheetId);
+  if (!item) { if ($("songSheet").open) $("songSheet").close(); return; }
+  const playing = !!(S.now && S.now.id === item.id);
+  text($("sheetSong"), item.title || item.id);
+  const status = playing ? "กำลังเล่นอยู่" : item.status === "ready" ? "พร้อม" + (item.duration_s ? " · ยาว " + time(item.duration_s) : "")
+    : metaParts(item, false).filter(([k]) => k !== "mini" && k !== "icon").map(([, c]) => [].concat(c).join("")).join(" · ");
+  text($("sheetStatus"), status);
+  const can = transposable(item);
+  show($("sheetKeys"), can);
+  if (can) {
+    const shift = item.transpose || 0;
+    text($("sheetKey"), item.key_label ? (shift ? item.key_label + " → " + item.target_key_label : item.key_label)
+      : item.status === "ready" ? "ไม่ทราบคีย์" : "ยังไม่รู้คีย์");
+    const line = item.status !== "ready" ? "เลือกคีย์ไว้ก่อนได้ จะเลื่อนให้หลังแยกเสียง"
+      : item.transpose_state === "rendering" ? "กำลังเลื่อนคีย์…"
+      : item.transpose_state === "failed" ? (item.transpose_error || "เลื่อนคีย์ไม่สำเร็จ")
+      : (() => { const w = fitWords(item.fit, S.profile); return w.main + (w.sub ? " · " + w.sub : ""); })();
+    text($("sheetFit"), line);
+    text($("sheetShift"), item.auto_fit && item.status !== "ready" ? "ตามช่วงเสียง" : shift ? signed(shift) + " ครึ่งเสียง" : "คีย์เดิม");
+    enable($("sheetDown"), shift > -KEY_RANGE);
+    enable($("sheetUp"), shift < KEY_RANGE);
+    enable($("sheetAuto"), !!S.profile && (item.status !== "ready" || typeof item.suggested_shift === "number"));
+    attr($("sheetAuto"), "aria-pressed", !!item.auto_fit);
+  }
+  show($("sheetPlay"), playable(item) && !playing);
+  show($("sheetRetry"), item.status === "failed");
+  text($("sheetSource"), item.source || "");
+  show($("sheetErrorName"), !!item.error);
+  show($("sheetError"), !!item.error);
+  text($("sheetError"), item.error || "");
+}
+
+/* ---------------- wiring ---------------- */
+const held = new Set();  // faders under a finger: leave them alone
+$$("input[type=range]").forEach((input) => {
+  input.addEventListener("pointerdown", () => held.add(input));
+  ["pointerup", "pointercancel", "blur", "change"].forEach((type) =>
+    input.addEventListener(type, () => { held.delete(input); render(); }));
+});
+function setSongVocal(value) {
+  keepVocalPref(value);
+  paintRange($("songVocal"), value);
+  if (S.now && S.stems && S.stems.available) mix({ vocals: value / 100 });
+  render();
+}
+function setLiveVocal(value) {
+  S.level = value / 100;
+  paintRange($("liveVocal"), value);
+  liveSend(value / 100);
+  render();
+}
+$("songVocal").addEventListener("input", (e) => setSongVocal(Number(e.target.value)));
+$("liveVocal").addEventListener("input", (e) => setLiveVocal(Number(e.target.value)));
+$$("button", $("songEnds")).forEach((b) => b.addEventListener("click", () => setSongVocal(Number(b.dataset.v))));
+$$("button", $("liveEnds")).forEach((b) => b.addEventListener("click", () => setLiveVocal(levelFor(b.dataset.l))));
+
+$("btnPlay").addEventListener("click", () => {
+  const song = focusSong();
+  if (!song) return;
+  if (S.now && S.now.id === song.id) stopSong(); else play(song.id);
+});
+$("keyDown").addEventListener("click", () => shiftBy(focusSong(), -1));
+$("keyUp").addEventListener("click", () => shiftBy(focusSong(), 1));
+$("keyAuto").addEventListener("click", () => toggleAuto(focusSong()));
+$("keyRetry").addEventListener("click", () => {
+  const song = focusSong();
+  if (song) transpose(song.id, { semitones: song.transpose || 0 });
+});
+$("stationMore").addEventListener("click", () => { const song = focusSong(); if (song) openSong(song.id); });
+$("btnDrums").addEventListener("click", () => mix({ drums: S.stems && S.stems.drums === 0 ? 1 : 0 }));
+$("btnLoop").addEventListener("click", () => mix({ loop_bars: S.stems && S.stems.loop && S.stems.loop.active ? 0 : 4 }));
+$("btnLive").addEventListener("click", toggleLive);
+$$("[data-view]").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
+$$("[data-panic]").forEach((b) => b.addEventListener("click", panic));
+$$("[data-run]").forEach((b) => b.addEventListener("click", runQueue));
+$$("[data-add]").forEach((f) => f.addEventListener("submit", (e) => { e.preventDefault(); addSong(f); }));
+$("btnSettings").addEventListener("click", () => { loadDevices(); openSheet($("settings")); });
+$("btnDevices").addEventListener("click", () => { loadDevices(); openSheet($("settings")); });
+$("btnAddTop").addEventListener("click", () => { show($("addProblem"), false); openSheet($("addSheet")); $("addInput").focus(); });
+$("btnRescan").addEventListener("click", loadDevices);
+["capture", "output"].forEach((id) => $(id).addEventListener("change", async (e) => {
+  const reply = await act("/api/config", { [id]: e.target.value }, "บันทึกอุปกรณ์ไม่ได้");
+  if (reply.ok) { apply(reply.data); render(); }
+}));
+$$("button", $("engines")).forEach((b) => b.addEventListener("click", async () => {
+  const reply = await act("/api/config", { engine: b.dataset.engine }, "เปลี่ยนวิธีตัดไม่ได้");
+  if (reply.ok) { apply(reply.data); render(); }
+}));
+$$("button", $("scenes")).forEach((b) => b.addEventListener("click", async () => {
+  const reply = await act("/api/demo", { scene: b.dataset.scene }, "เปลี่ยนฉากไม่ได้");
+  if (!reply.ok) return;
+  $("settings").close();
+  S.dismissed = null;
+  apply(reply.data);
+  setView(b.dataset.scene === "no_devices" || b.dataset.scene === "no_library" ? "live" : "queue");
+  loadDevices();
+  refreshQueue();
+}));
+$("sheetDown").addEventListener("click", () => shiftBy(byId(S.sheetId), -1));
+$("sheetUp").addEventListener("click", () => shiftBy(byId(S.sheetId), 1));
+$("sheetAuto").addEventListener("click", () => toggleAuto(byId(S.sheetId)));
+$("sheetPlay").addEventListener("click", () => { $("songSheet").close(); play(S.sheetId); });
+$("sheetRetry").addEventListener("click", () => { const item = byId(S.sheetId); $("songSheet").close(); if (item) retrySong(item); });
+$("sheetRemove").addEventListener("click", () => {
+  const button = $("sheetRemove");
+  if (!button.classList.contains("armed")) {
+    button.classList.add("armed");
+    text(button, "แตะอีกครั้งเพื่อลบ");
+    armTimer = setTimeout(disarm, 4000);
     return;
   }
-  queueSig = sig;
-  // Preserve keyboard focus across the rebuild when possible.
-  const active = document.activeElement;
-  const activeRow = active && active.closest ? active.closest("[data-qid]") : null;
-  const activeQid = activeRow ? activeRow.getAttribute("data-qid") : null;
-  const activeAct = active && active.dataset ? active.dataset.qact : null;
-  els.queueList.innerHTML = "";
-  queueItems.forEach((item) => {
-    const isLive = !!liveId && item.id === liveId;
-    const li = document.createElement("li");
-    li.className = "q-row" + (isLive ? " playing" : "");
-    li.setAttribute("data-qid", item.id);
-    const top = document.createElement("div");
-    top.className = "q-top";
-    const title = document.createElement("span");
-    title.className = "q-title";
-    title.textContent = item.title || item.id;
-    top.appendChild(title);
-    if (isLive) {
-      const liveChip = document.createElement("span");
-      liveChip.className = "q-chip q-live";
-      liveChip.textContent = "กำลังเล่น";
-      top.appendChild(liveChip);
-    }
-    const chip = document.createElement("span");
-    chip.className = "q-chip q-" + (item.status || "pending");
-    chip.textContent = QUEUE_STATUS_TH[item.status] || item.status;
-    top.appendChild(chip);
-    li.appendChild(top);
-    const meta = document.createElement("div");
-    meta.className = "q-meta";
-    const dur = document.createElement("span");
-    dur.textContent = fmtDuration(item.duration_s);
-    meta.appendChild(dur);
-    if (item.error && item.status === "failed") {
-      const err = document.createElement("span");
-      err.className = "q-err";
-      err.textContent = item.error;
-      meta.appendChild(err);
-    }
-    li.appendChild(meta);
-    keyBlock(item, isLive).forEach((part) => li.appendChild(part));
-    if (isLive && nowPlaying) {
-      const durN = Number(nowPlaying.duration_s) || 0;
-      const posN = Math.max(0, Number(nowPlaying.position_s) || 0);
-      const pct = durN > 0 ? Math.min(100, (posN / durN) * 100) : 0;
-      const wrap = document.createElement("div");
-      wrap.className = "q-progwrap";
-      const bar = document.createElement("div");
-      bar.className = "q-prog";
-      bar.setAttribute("role", "progressbar");
-      bar.setAttribute("aria-label", "ความคืบหน้าเพลงที่กำลังเล่น");
-      bar.setAttribute("aria-valuemin", "0");
-      bar.setAttribute("aria-valuemax", String(Math.round(durN)));
-      bar.setAttribute("aria-valuenow", String(Math.round(Math.min(posN, durN))));
-      const fill = document.createElement("div");
-      fill.className = "qp-fill";
-      fill.style.width = pct.toFixed(1) + "%";
-      bar.appendChild(fill);
-      const tm = document.createElement("span");
-      tm.className = "qp-time";
-      tm.textContent = fmtDuration(posN) + " / " + fmtDuration(durN);
-      wrap.appendChild(bar);
-      wrap.appendChild(tm);
-      li.appendChild(wrap);
-    }
-    const acts = document.createElement("div");
-    acts.className = "q-actions";
-    const playBtn = document.createElement("button");
-    playBtn.type = "button";
-    playBtn.className = "q-btn" + (isLive ? " q-stopbtn" : "");
-    playBtn.textContent = isLive ? "หยุด" : "เล่น";
-    playBtn.addEventListener("click", () => isLive ? queueStop() : queuePlay(item.id));
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "q-btn q-del";
-    delBtn.textContent = "ลบ";
-    delBtn.dataset.qact = "del";
-    delBtn.addEventListener("click", () => queueRemove(item.id));
-    playBtn.dataset.qact = isLive ? "stop" : "play";
-    acts.appendChild(playBtn);
-    acts.appendChild(delBtn);
-    li.appendChild(acts);
-    els.queueList.appendChild(li);
-    if (activeQid && item.id === activeQid) {
-      let back = li.querySelector('[data-qact="' + activeAct + '"]');
-      // A button that just reached the end of the range hands focus to its pair.
-      if (back && back.disabled) back = li.querySelector(".q-keyctl .q-btn:not(:disabled)");
-      if (back) back.focus({ preventScroll: true });
-    }
-  });
-}
-async function refreshQueue() {
-  const { body } = await api("/api/queue");
-  if (body && Array.isArray(body.items)) {
-    queueItems = body.items;
-    paintQueue();
-  }
-}
-let queuePoll = null;
-function openQueue() {
-  if (queueOpen) return;
-  queueOpen = true;
-  // The event stream only carries the queue's length; separation and key
-  // progress are fetched while the drawer is open.
-  queuePoll = setInterval(refreshQueue, 1000);
-  lastQueueFocus = document.activeElement;
-  els.queueDrawer.hidden = false;
-  requestAnimationFrame(() => { document.body.classList.add("queue-open"); });
-  document.body.style.overflow = "hidden";
-  refreshQueue();
-  (els.queueSource || els.btnQueueClose).focus();
-}
-function closeQueue() {
-  if (!queueOpen) return;
-  queueOpen = false;
-  clearInterval(queuePoll);
-  document.body.classList.remove("queue-open");
-  document.body.style.overflow = "";
-  setTimeout(() => { if (!queueOpen) els.queueDrawer.hidden = true; }, 240);
-  if (lastQueueFocus && lastQueueFocus.focus) lastQueueFocus.focus({ preventScroll: true });
-  else els.btnQueue.focus();
-}
-async function queueAdd() {
-  const source = (els.queueSource.value || "").trim();
-  if (!source) { showError("กรุณาระบุไฟล์เพลง (source)"); return; }
-  const { ok, status, body } = await api("/api/queue/add", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ source }),
-  });
-  if (!ok) { showError(body.error || ("เพิ่มเพลงไม่ได้ (HTTP " + status + ")")); return; }
-  els.queueSource.value = "";
-  showError(null);
-  await refreshQueue();
-}
-async function queueRemove(id) {
-  const { ok, status, body } = await api("/api/queue/remove", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id }),
-  });
-  if (!ok) { showError(body.error || ("ลบเพลงไม่ได้ (HTTP " + status + ")")); return; }
-  if (body && Array.isArray(body.items)) { queueItems = body.items; }
-  else { await refreshQueue(); return; }
-  paintQueue();
-}
-async function queueRun() {
-  const { ok, status, body } = await api("/api/queue/run", { method: "POST" });
-  if (!ok) showError(body.error || ("เริ่มแยกเสียงไม่ได้ (HTTP " + status + ")"));
-  else { showError(null); refreshQueue(); }
-}
-async function queueTranspose(id, change) {
-  const { ok, status, body } = await api("/api/queue/transpose", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(Object.assign({ id }, change)),
-  });
-  if (!ok) { showError(body.error || ("เลื่อนคีย์ไม่ได้ (HTTP " + status + ")")); await refreshQueue(); return; }
-  showError(null);
-  if (body && body.item) {
-    queueItems = queueItems.map((item) => (item.id === id ? body.item : item));
-    paintQueue();
-  }
-}
-async function queuePlay(id) {
-  const { ok, status, body } = await api("/api/queue/play", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id }),
-  });
-  if (!ok) { showError(body.error || ("เล่นเพลงไม่ได้ (HTTP " + status + ")")); return; }
-  applyState(body);
-}
-async function queueStop() {
-  const { ok, status, body } = await api("/api/queue/stop", { method: "POST" });
-  if (!ok) { showError(body.error || ("หยุดเพลงไม่ได้ (HTTP " + status + ")")); return; }
-  applyState(body);
-}
-els.btnQueue.addEventListener("click", () => { queueOpen ? closeQueue() : openQueue(); });
-els.btnQueueClose.addEventListener("click", closeQueue);
-els.queueScrim.addEventListener("click", closeQueue);
-els.btnQueueAdd.addEventListener("click", queueAdd);
-els.queueSource.addEventListener("keydown", (e) => {
-  e.stopPropagation();
-  if (e.key === "Enter") { e.preventDefault(); queueAdd(); }
+  disarm();
+  const id = S.sheetId;
+  $("songSheet").close();
+  removeSong(id);
 });
-els.queueDrawer.addEventListener("keydown", (e) => {
-  e.stopPropagation();
-  if (e.key === "Escape") { e.preventDefault(); closeQueue(); }
+$("bannerMore").addEventListener("click", () => {
+  const detail = $("bannerDetail");
+  detail.hidden = !detail.hidden;
+  attr($("bannerMore"), "aria-expanded", !detail.hidden);
 });
-els.btnQueueRun.addEventListener("click", queueRun);
-els.btnQueue.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && queueOpen) { e.preventDefault(); closeQueue(); }
+$("bannerClose").addEventListener("click", () => { S.dismissed = S.problem || S.error; S.problem = null; render(); });
+$$("dialog").forEach((dialog) => {
+  dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
+  $$("[data-close]", dialog).forEach((b) => b.addEventListener("click", () => dialog.close()));
+  dialog.addEventListener("close", () => {
+    if (opener && opener.isConnected && opener !== document.body) opener.focus({ preventScroll: true });
+  });
 });
+// A finger or mouse press must not leave focus on the button: the next Space
+// would press it again instead of stopping the music.
+document.addEventListener("click", (e) => {
+  const button = e.target.closest ? e.target.closest("button") : null;
+  if (button && e.detail > 0 && !button.closest("dialog")) button.blur();
+});
+function spaceAction() {
+  if (S.now) stopSong();
+  else if (S.running) toggleLive();
+  else if (S.view === "live") { if (liveProblem()) $("problemAction").focus(); else toggleLive(); }
+  else { const song = focusSong(); if (song) play(song.id); else announce("ยังไม่มีเพลงพร้อมเล่น"); }
+}
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && queueOpen) { e.preventDefault(); closeQueue(); return; }
-  if (e.key === "Escape" && !queueOpen) { e.preventDefault(); panic(); return; }
-  if (e.code !== "Space" || e.repeat) return;
-  const t = e.target;
-  const tag = (t && t.tagName) || "";
-  if (tag === "SELECT" || tag === "TEXTAREA" || tag === "BUTTON") return;
-  if (tag === "INPUT" && t.type !== "range") return;
-  e.preventDefault();
-  toggle();
+  const sheet = document.querySelector("dialog[open]");
+  if (e.key === "Escape") {
+    // The first Esc closes what is open; with nothing open it silences.
+    e.preventDefault();
+    if (sheet) sheet.close(); else if (!e.repeat) panic();
+    return;
+  }
+  if (sheet || e.ctrlKey || e.metaKey || e.altKey) return;
+  const at = e.target;
+  if (at.matches && at.matches("input:not([type=range]), textarea, select")) return;
+  if (e.code === "Space") {
+    if (at.closest && at.closest("button, summary, a")) return;
+    e.preventDefault();
+    if (!e.repeat) spaceAction();
+    return;
+  }
+  if (e.repeat) return;
+  // Physical keys, so a Thai keyboard layout works too.
+  const is = (codes, chars) => codes.includes(e.code) || chars.includes(e.key);
+  if (is(["KeyN"], ["n", "N"])) { e.preventDefault(); playNext(); return; }
+  if (S.view !== "queue") return;
+  if (is(["Minus", "NumpadSubtract"], ["-", "_"])) { e.preventDefault(); shiftBy(focusSong(), -1); }
+  else if (is(["Equal", "NumpadAdd"], ["+", "="])) { e.preventDefault(); shiftBy(focusSong(), 1); }
+  else if (is(["Digit0", "Numpad0"], ["0"])) { e.preventDefault(); shiftBy(focusSong(), 0); }
 });
 
-function connectEvents() {
-  if (es) { try { es.close(); } catch (_) {} es = null; }
-  es = new EventSource("/api/events");
-  es.onmessage = (ev) => {
-    let d = null;
-    try { d = JSON.parse(ev.data); } catch (_) { return; }
-    if (!d || typeof d !== "object") return;
-    running = !!d.running;
-    if (d.meters) paintMeters(d.meters.in_db, d.meters.out_db);
-    if (Object.prototype.hasOwnProperty.call(d, "limiter")) paintLimiter(d.limiter);
-    if (d.key) paintKey(d.key);
-    if (Object.prototype.hasOwnProperty.call(d, "range_fit")) paintRange(d.range_fit, d.profile);
-    if (typeof d.latency_ms === "number") els.latency.textContent = d.latency_ms.toFixed(0);
-    if (typeof d.error === "string" && d.error) showError(d.error);
-    if (Object.prototype.hasOwnProperty.call(d, "now_playing")) {
-      nowPlaying = d.now_playing;
-      paintQueue();
-    }
-    if (Object.prototype.hasOwnProperty.call(d, "stems")
-        && document.activeElement !== els.vocalStem) {
-      paintStems(d.stems);
-    }
-    if (typeof d.queue_count === "number" && d.queue_count !== queueItems.length) {
-      refreshQueue();
-    }
-    els.btnStart.disabled = running;
-    els.btnStop.disabled = !running;
-    setStatus();
+let events = null, retry = null, lost = null;
+function connect() {
+  if (events) events.close();
+  events = new EventSource("/api/events");
+  events.onmessage = (message) => {
+    clearTimeout(lost); lost = null;
+    S.connected = true;
+    try { apply(JSON.parse(message.data)); } catch (_) { return; }
+    render();
   };
-  es.onerror = () => {
-    try { es.close(); } catch (_) {}
-    es = null;
-    clearTimeout(esRetry);
-    esRetry = setTimeout(connectEvents, 2000);
+  events.onerror = () => {
+    events.close();
+    if (!lost) lost = setTimeout(() => { S.connected = false; render(); }, 1500);
+    clearTimeout(retry);
+    retry = setTimeout(connect, 2000);
   };
 }
-
-(async function init() {
-  paintEngine("center");
-  paintVocal(85);
-  const { body } = await api("/api/state");
-  applyState(body);
-  els.capture.value = body.capture || "";
-  els.output.value = body.output || "";
-  await loadDevices();
-  els.capture.value = body.capture || "";
-  els.output.value = body.output || "";
-  connectEvents();
+// A page the browser keeps for "back" must let go of its event stream: six of
+// them would hold every connection a browser allows to the panel.
+addEventListener("pagehide", () => {
+  clearTimeout(retry); clearTimeout(lost); lost = null;
+  if (events) events.close();
+});
+addEventListener("pageshow", (e) => {
+  if (e.persisted) { connect(); loadDevices(); refreshQueue(); }
+});
+(async function start() {
+  render();
+  const reply = await request("/api/state");
+  if (reply.ok) {
+    apply(reply.data);
+    if (S.running) S.view = "live";
+  }
+  await Promise.all([refreshQueue(), loadDevices()]);
+  connect();
 })();
 </script>
 </body>
