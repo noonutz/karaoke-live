@@ -21,9 +21,39 @@ from collections import deque
 
 import numpy as np
 
+from ..errors import SetupProblem
 from .base import Engine
 
 DEFAULT_MODEL = "htdemucs"
+#: `demucs.api` first appeared in demucs 4.1.
+_INSTALL = 'pip install -U "demucs>=4.1" torch torchaudio'
+
+
+def require_demucs():
+    """demucs' `Separator` class, or a Thai message saying what to install.
+
+    Only imports the libraries: no model is loaded or downloaded, so callers
+    can run it before they open an audio stream.
+    """
+    try:
+        import torch  # noqa: F401
+        import demucs
+    except Exception as exc:
+        raise SetupProblem(
+            f"เอนจิน demucs ต้องมี PyTorch และ demucs 4.1 ขึ้นไป — ติดตั้งด้วย: "
+            f"{_INSTALL}  (เอนจิน center ไม่ต้องใช้)") from exc
+    try:
+        from demucs.api import Separator
+    except Exception as exc:
+        if getattr(exc, "name", None) == "demucs.api":
+            version = getattr(demucs, "__version__", "ที่ติดตั้งอยู่")
+            raise SetupProblem(
+                f"demucs รุ่น {version} เก่าเกินไป เอนจินนี้ต้องใช้ 4.1 ขึ้นไป — "
+                'อัปเกรดด้วย: pip install -U "demucs>=4.1"') from exc
+        raise SetupProblem(
+            f"โหลด demucs ไม่สำเร็จ ({type(exc).__name__}: {exc}) — "
+            f"ติดตั้งใหม่ด้วย: {_INSTALL}") from exc
+    return Separator
 
 
 class DemucsEngine(Engine):
@@ -60,14 +90,7 @@ class DemucsEngine(Engine):
     def _load(self):
         if self._separator is not None:
             return self._separator
-        try:
-            import torch  # noqa: F401
-            from demucs.api import Separator
-        except Exception as exc:  # pragma: no cover - optional dependency
-            raise RuntimeError(
-                "the demucs engine needs PyTorch and demucs: "
-                "pip install 'demucs>=4.0'  (the center engine needs neither)"
-            ) from exc
+        Separator = require_demucs()
         device = self.device
         if device is None:
             import torch
@@ -80,10 +103,10 @@ class DemucsEngine(Engine):
 
     def _separate(self, chunk: np.ndarray) -> np.ndarray:
         """chunk (frames, 2) float32 -> vocals (frames, 2) float32."""
+        sep = self._load()
         import torch
         import torchaudio.functional as AF
 
-        sep = self._load()
         tensor = torch.from_numpy(np.ascontiguousarray(chunk.T))
         if self._model_sr != self.sample_rate:
             tensor = AF.resample(tensor, self.sample_rate, self._model_sr)

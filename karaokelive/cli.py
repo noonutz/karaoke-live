@@ -20,6 +20,8 @@ import numpy as np
 from . import __version__, audio_io
 from . import transpose
 from .engines import ENGINES, create_engine
+from .engines.demucs_ml import require_demucs
+from .errors import SetupProblem
 from .keydetect import NOTE_NAMES, detect_key, transpose_key
 from .range import Profile, estimate_range, fit_song, midi_to_name, name_to_midi
 from .realtime import LiveRouter, format_devices, list_devices
@@ -136,6 +138,7 @@ def _engine(args, sample_rate: int):
     elif args.engine == "channel":
         extra = {"side": args.side}
     elif args.engine == "demucs":
+        require_demucs()  # before any audio device or stream is opened
         extra = {"chunk_s": args.chunk_s, "overlap_s": args.overlap_s}
     return create_engine(args.engine, sample_rate, args.vocal_level, **extra)
 
@@ -730,6 +733,9 @@ def main(argv: list[str] | None = None) -> int:
         except KeyboardInterrupt:
             _say("\nยกเลิกแล้ว", sys.stderr)
             return 130
+        except SetupProblem as exc:
+            _say(f"error: {exc}", sys.stderr)
+            return 1
 
 
 if __name__ == "__main__":

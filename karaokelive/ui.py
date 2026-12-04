@@ -67,6 +67,8 @@ import numpy as np
 
 from . import audio_io, realtime, transpose
 from .engines import ENGINES, create_engine
+from .engines.demucs_ml import require_demucs
+from .errors import SetupProblem
 from .keydetect import RollingKeyDetector, estimate_chord, transpose_key
 from .mastering import Limiter
 from .prerender import PrerenderWorker, auto_shift
@@ -1540,7 +1542,7 @@ class ControlPanel:
             return
         try:
             self._run_audio()
-        except realtime.DeviceNotFound as exc:
+        except (realtime.DeviceNotFound, SetupProblem) as exc:
             self._fail(str(exc))
         except Exception as exc:
             self._fail(f"เริ่มเล่นไม่สำเร็จ: {type(exc).__name__}")
@@ -1557,6 +1559,8 @@ class ControlPanel:
         if kind == "center":
             return create_engine("center", SAMPLE_RATE, level,
                                  bass_hz=bass, mono_guard=guard)
+        if kind == "demucs":
+            require_demucs()  # fail now, not inside the audio callback
         return create_engine(kind, SAMPLE_RATE, level)
 
     def _run_audio(self) -> None:
