@@ -569,10 +569,12 @@ def shift_stems(stems: Mapping[str, str],
     try:
         for name in STEMS:
             try:
+                # Drop each buffer as soon as possible: a song is large.
                 data = audio_io.load(stems[name], STEM_RATE)
-                result = shift(data, STEM_RATE, semitones)
-                audio_io.save(work / f"{name}.wav", result.samples,
-                              STEM_RATE, bits=16)
+                shifted = shift(data, STEM_RATE, semitones).samples
+                del data
+                audio_io.save(work / f"{name}.wav", shifted, STEM_RATE, bits=16)
+                del shifted
             except subprocess.CalledProcessError as exc:
                 raise RuntimeError(
                     f"เลื่อนคีย์สเต็ม {name} ({stems[name]}) ไม่สำเร็จ "
