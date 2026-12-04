@@ -92,7 +92,12 @@ def _engine(args, sample_rate: int):
 
 
 def cmd_devices(_args) -> int:
-    print(format_devices(list_devices()))
+    try:
+        rows = list_devices()
+    except Exception as exc:
+        print(f"error: แสดงอุปกรณ์เสียงไม่ได้ — {exc}", file=sys.stderr)
+        return 1
+    print(format_devices(rows))
     return 0
 
 
@@ -167,7 +172,11 @@ def cmd_live(args) -> int:
     router = LiveRouter(engine, args.capture, args.output, sample_rate,
                         args.blocksize)
     print("Ctrl-C to stop")
-    router.run(seconds=args.seconds)
+    try:
+        router.run(seconds=args.seconds)
+    except Exception as exc:  # missing library, busy or unplugged device
+        print(f"error: เล่นสดไม่ได้ — {exc}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -417,6 +426,16 @@ def build_parser() -> argparse.ArgumentParser:
                       help="synthesize meters/key with no audio device")
     p_ui.set_defaults(func=cmd_ui)
 
+    p_doctor = sub.add_parser(
+        "doctor", help="check this installation step by step and write a report")
+    p_doctor.add_argument("--auto", action="store_true",
+                          help="skip the steps that need a person")
+    p_doctor.add_argument("--with-ml", action="store_true",
+                          help="also separate a song with demucs (downloads weights)")
+    p_doctor.add_argument("--out", default=".", metavar="DIR",
+                          help="where to create the report folder (default: here)")
+    p_doctor.set_defaults(func=cmd_doctor)
+
     p_queue = sub.add_parser("queue", help="pre-render queue of songs to separate")
     qsub = p_queue.add_subparsers(dest="queue_command", required=True)
 
@@ -448,6 +467,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--model", default="htdemucs")
     p_run.set_defaults(func=cmd_queue_run)
     return parser
+
+
+def cmd_doctor(args) -> int:
+    from .doctor import run_doctor
+
+    try:
+        return run_doctor(args.out, auto=args.auto, with_ml=args.with_ml)
+    except KeyboardInterrupt:
+        print("\nหยุดการตรวจแล้ว")
+        return 130
 
 
 def cmd_ui(args) -> int:

@@ -1,8 +1,7 @@
 # Testing on a Mac
 
 Written before the machine arrived: these are the checks that cannot be done on the
-headless Linux box the project was built on. Run them in order — each one fails in a
-different place, so a pass at step 2 tells you step 1 is fine.
+headless Linux box the project was built on.
 
 Setup once:
 
@@ -11,6 +10,26 @@ git clone https://github.com/noonutz/karaoke-live && cd karaoke-live
 python3 -m venv .venv && .venv/bin/pip install -e '.[live,ml]'
 brew install ffmpeg portaudio blackhole-2ch
 ```
+
+## Start here: `karaokelive doctor`
+
+```bash
+karaokelive doctor              # walks through the checks, asks where it needs you
+karaokelive doctor --auto       # only what needs no ears, microphone or cables
+karaokelive doctor --with-ml    # also separates a song (downloads the demucs weights)
+```
+
+It writes `karaoke-doctor-<date>-<time>/report.md` and one log per step into the
+current folder (`--out DIR` to change it): the command, what was expected, what
+happened, the exit code and the last 30 lines. Send `report.md` back; it contains
+folder paths from your machine, so read it first.
+
+It never installs anything (it prints the `brew install` command), and the steps
+that start the app use a throwaway state folder, so your queue and saved vocal range
+stay as they are.
+
+The sections below are the same checks by hand, and what to look at when one fails.
+Run them in order — each one fails in a different place.
 
 ## 1. Devices are visible
 
@@ -72,7 +91,20 @@ karaokelive ui                    # open the queue drawer, press play
 Pass: the item reaches พร้อม, playback works, and the three play-along controls enable
 (ตัดกลอง / วน 4 ห้อง / เสียงร้อง). The loop should land on a bar, not mid-word.
 
-## 7. The things that can only break on hardware
+## 7. Changing the key
+
+```bash
+karaokelive file some_song.mp3 lower.wav --transpose -2 --vocal-level 0
+karaokelive file some_song.mp3 other.wav --transpose -2 --vocal-level 0 --method resample
+```
+
+Pass: `lower.wav` (the default `hybrid` method) is two semitones down, the drums stay
+sharp and in time, and the bass is in tune. Listen for warbling on long notes and
+smeared snare hits, and say which of the two files sounds better — `karaokelive doctor`
+asks exactly this. In the panel, open the queue drawer and use − / + on a ready song,
+also while it plays: it should carry on from the same spot a few seconds later.
+
+## 8. The things that can only break on hardware
 
 - Unplug the interface mid-song: the panel must show a Thai error, not a traceback, and a
   restart must work.
