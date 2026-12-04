@@ -3,11 +3,19 @@
 Torch is never imported here -- everything demucs-related runs in
 `sys.executable -m demucs.separate`, so the calling process stays light and a
 crash in the model cannot take the queue down with it.
+
+demucs gets a process group of its own (POSIX), so it hears no signal meant for
+us: `run_demucs` and `kill_separations` take the group down on every way out
+that a program can notice. `kill -9` is not one of them.
 """
 from __future__ import annotations
 
+import atexit
+import contextlib
 import logging
+import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -39,6 +47,12 @@ STEMS = ("vocals", "drums", "bass", "other")
 _BAR_RE = re.compile(rb"(\d{1,3})%\|[^\r\n]*?seconds")
 #: How much of demucs' stderr is kept for the error message.
 _STDERR_KEEP = 64 * 1024
+#: How often a running demucs is checked on.
+_POLL_S = 0.1
+#: Windows has no process groups to signal; its console tells the children.
+_OWN_GROUP = os.name == "posix"
+#: Every demucs under way.
+_running: set[subprocess.Popen] = set()
 
 
 class _Bar:
@@ -73,33 +87,84 @@ class _Bar:
         self._report(percent)
 
 
-def _run_reporting(cmd: list[str], timeout: float,
-                   report: Callable[[int | None], None]
-                   ) -> subprocess.CompletedProcess:
-    """Like `subprocess.run`, reading the progress bar while demucs draws it."""
-    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.PIPE)
-    bar = _Bar(report)
-    kept = bytearray()
-
-    def drain() -> None:
-        for chunk in iter(lambda: proc.stderr.read1(4096), b""):
-            kept.extend(chunk)
-            del kept[:-_STDERR_KEEP]
-            bar.feed(chunk)
-
-    pump = threading.Thread(target=drain, name="demucs-stderr", daemon=True)
-    pump.start()
-    try:
-        proc.wait(timeout=timeout)
-    except BaseException:
+def _kill_group(proc: subprocess.Popen) -> None:
+    """Kill demucs and everything it started."""
+    if _OWN_GROUP:
+        with contextlib.suppress(OSError):  # all of it is gone already
+            os.killpg(proc.pid, signal.SIGKILL)
+    else:
         proc.kill()
+
+
+def kill_separations() -> None:
+    """Take down every demucs under way. For the last moment of the program."""
+    for proc in _running.copy():  # no lock: a signal handler calls this
+        _kill_group(proc)
+
+
+atexit.register(kill_separations)
+
+
+def _asked_to_stop() -> bool:
+    """Whether this thread is a worker that has been asked to stop."""
+    thread = threading.current_thread()
+    return isinstance(thread, PrerenderWorker) and thread.stopping
+
+
+def _wait(proc: subprocess.Popen, cmd: list[str], timeout: float | None) -> None:
+    deadline = None if timeout is None else time.monotonic() + timeout
+    while proc.poll() is None:
+        if _asked_to_stop():
+            _kill_group(proc)
+        if deadline is not None and time.monotonic() >= deadline:
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=_POLL_S)
+
+
+def run_demucs(cmd: list[str], timeout: float | None = None,
+               on_progress: Callable[[int | None], None] | None = None,
+               capture: bool = True) -> subprocess.CompletedProcess:
+    """Run a demucs command in a process group of its own.
+
+    Whatever ends the wait early (the timeout, Ctrl-C, SIGTERM, a closed
+    terminal, the worker being asked to stop) kills the whole group. With
+    `capture` the end of stderr comes back and `on_progress` reads demucs' bar
+    off it; without, demucs writes straight to our own output. Raises
+    `subprocess.TimeoutExpired` as `subprocess.run` does.
+    """
+    pipe = subprocess.PIPE if capture else None
+    proc = subprocess.Popen(
+        cmd, stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL if capture else None, stderr=pipe,
+        start_new_session=_OWN_GROUP)
+    pump = None
+    kept = bytearray()
+    try:
+        _running.add(proc)
+        if capture:
+            bar = _Bar(on_progress or (lambda _percent: None))
+
+            def drain() -> None:
+                for chunk in iter(lambda: proc.stderr.read1(4096), b""):
+                    kept.extend(chunk)
+                    del kept[:-_STDERR_KEEP]
+                    bar.feed(chunk)
+
+            pump = threading.Thread(target=drain, name="demucs-stderr",
+                                    daemon=True)
+            pump.start()
+        _wait(proc, cmd, timeout)
+    except BaseException:
+        _kill_group(proc)
         proc.wait()
         raise
     finally:
-        pump.join(timeout=5)
-        if not pump.is_alive():
-            proc.stderr.close()
+        _running.discard(proc)
+        if pump is not None:
+            pump.join(timeout=5)
+            if not pump.is_alive():
+                proc.stderr.close()
     return subprocess.CompletedProcess(
         cmd, proc.returncode, "", bytes(kept).decode("utf-8", "replace"))
 
@@ -149,11 +214,7 @@ def separate_file(source: str, out_dir: str, model: str = "htdemucs",
            "-n", model,
            "-o", str(out), str(source)]
     try:
-        if on_progress is None:
-            proc = subprocess.run(cmd, capture_output=True, text=True,
-                                  timeout=timeout)
-        else:
-            proc = _run_reporting(cmd, timeout, on_progress)
+        proc = run_demucs(cmd, timeout=timeout, on_progress=on_progress)
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(
             f"demucs ใช้เวลานานเกินกำหนด (timeout {timeout:g} วินาที) "
@@ -279,6 +340,11 @@ class PrerenderWorker(threading.Thread):
         """True while an item is being separated, analysed or shifted."""
         return self._working.is_set()
 
+    @property
+    def stopping(self) -> bool:
+        """True once the worker has been asked to stop."""
+        return self._stop_event.is_set()
+
     def progress(self) -> dict | None:
         """`{"id", "percent", "elapsed_s"}` of the song being worked on.
 
@@ -375,13 +441,13 @@ class PrerenderWorker(threading.Thread):
     def _interrupted(self) -> bool:
         """Whether a step failed because we are being stopped.
 
-        Ctrl-C in a terminal reaches the child processes too, and one of them can
+        Ctrl-C in a terminal reaches the ffmpeg children too, and one of them can
         die a moment before anyone calls `stop`.
         """
         return self._stop_event.wait(_STOP_GRACE_S)
 
     def request_stop(self) -> None:
-        """Signal the loop to exit, without waiting."""
+        """Signal the loop to exit (and its demucs to die), without waiting."""
         self._stop_event.set()
 
     def stop(self, timeout: float | None = 5.0) -> None:
@@ -391,4 +457,4 @@ class PrerenderWorker(threading.Thread):
 
 
 __all__ = ["STEMS", "PrerenderWorker", "SongInfo", "analyze", "auto_shift",
-           "detect_bpm", "separate_file"]
+           "detect_bpm", "kill_separations", "run_demucs", "separate_file"]

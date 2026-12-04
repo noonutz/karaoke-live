@@ -72,6 +72,20 @@ class Check:
     needs_ml: bool = False  # downloads ML weights; only with --with-ml
 
 
+#: How long a command asked to stop gets before it is killed: long enough for
+#: `karaokelive` to take its demucs down with it.
+_STOP_WAIT_S = 8.0
+
+
+def _stop(process: subprocess.Popen) -> None:
+    process.terminate()
+    try:
+        process.wait(timeout=_STOP_WAIT_S)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
 def tail(text: str, lines: int = TAIL_LINES) -> str:
     return "\n".join(text.rstrip().splitlines()[-lines:])
 
@@ -96,7 +110,7 @@ def run_command(argv: Sequence[str], timeout: float = 120.0,
 
     def give_up() -> None:
         expired.set()
-        process.kill()
+        _stop(process)
 
     timer = threading.Timer(timeout, give_up)
     timer.start()
@@ -111,8 +125,7 @@ def run_command(argv: Sequence[str], timeout: float = 120.0,
     finally:
         timer.cancel()
         if process.poll() is None:
-            process.kill()
-            process.wait()
+            _stop(process)
         if process.stdout is not None:
             process.stdout.close()
     output = "".join(lines)

@@ -272,7 +272,7 @@ class WorkerTests(unittest.TestCase):
 
         sl = self.make()
         item = sl.add("/music/song.mp3")
-        with mock.patch("karaokelive.prerender.subprocess.run",
+        with mock.patch("karaokelive.prerender.run_demucs",
                         side_effect=fake_demucs):
             stems = separate_file("/music/song.mp3",
                                   str(self.dir / "stems"))
@@ -320,7 +320,7 @@ class WorkerTests(unittest.TestCase):
                 (track_dir / f"{stem}.wav").write_bytes(b"not audio at all")
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-        with mock.patch("karaokelive.prerender.subprocess.run",
+        with mock.patch("karaokelive.prerender.run_demucs",
                         side_effect=fake_demucs):
             with self.assertRaises(RuntimeError) as ctx:
                 separate_file("/music/song.mp3", str(self.dir / "stems"))
@@ -429,7 +429,7 @@ class SeparateFileTimeoutTests(unittest.TestCase):
             raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout"))
 
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch("karaokelive.prerender.subprocess.run",
+            with mock.patch("karaokelive.prerender.run_demucs",
                             side_effect=hung) as fake:
                 with self.assertRaises(RuntimeError) as ctx:
                     separate_file("/music/song.mp3", tmp,

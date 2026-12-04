@@ -160,6 +160,10 @@ the ready stems with zero separation latency.
 - A failure (missing demucs, an unreadable file, a timeout) is recorded on the item with the
   real message instead of disappearing. A corrupt queue file is renamed to
   `<name>.corrupt-<timestamp>` rather than silently overwritten.
+- Stopping karaoke-live (Ctrl-C, `kill`, closing the terminal) also stops the `demucs` it
+  started, and the song is separated again next time. `kill -9` (Force Quit) cannot be caught:
+  `demucs` then runs on until the song is done, unless you end it yourself
+  (`pkill -f demucs.separate`).
 - Playback of a ready item replaces the capture source, so the panel is playing the file
   rather than your system audio; stop it to go back.
 - Stems stream from disk block by block with the stdlib `wave` module — nothing loads a whole

@@ -23,6 +23,7 @@ from .engines import ENGINES, create_engine
 from .engines.demucs_ml import require_demucs
 from .errors import SetupProblem, UnreadableInput
 from .keydetect import NOTE_NAMES, detect_key, transpose_key
+from .prerender import kill_separations, run_demucs
 from .range import Profile, estimate_range, fit_song, midi_to_name, name_to_midi
 from .realtime import LiveRouter, format_devices, list_devices
 
@@ -51,6 +52,7 @@ def _stoppable() -> Iterator[None]:
             first.append(time.monotonic())
             raise KeyboardInterrupt
         if time.monotonic() - first[0] >= _FORCE_STOP_S:
+            kill_separations()
             os._exit(130)
 
     replaced = {}
@@ -377,17 +379,18 @@ def cmd_range(args) -> int:
 
 def cmd_prerender(args) -> int:
     """Offline separation with the demucs CLI; the best-quality option."""
-    import shutil
-    import subprocess
-
     audio_io.probe(args.input)  # refuse a bad file before demucs does, loudly
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
     python = sys.executable
     cmd = [python, "-m", "demucs.separate", "--two-stems", "vocals",
            "-n", args.model, "-o", str(outdir), str(args.input)]
-    print(" ".join(cmd))
-    subprocess.run(cmd, check=True)
+    print(" ".join(cmd), flush=True)
+    done = run_demucs(cmd, capture=False)
+    if done.returncode != 0:
+        print(f"error: demucs แยกเสียงไม่สำเร็จ (exit {done.returncode}) "
+              "ดูข้อความด้านบน", file=sys.stderr)
+        return 1
     stems = sorted(outdir.rglob("no_vocals.*"))
     if stems:
         print(f"\ninstrumental: {stems[0]}")
