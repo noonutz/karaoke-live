@@ -104,7 +104,7 @@ def cmd_file(args) -> int:
             return 2
     if (args.transpose != 0 and args.method == "rubberband"
             and not transpose.has_rubberband()):
-        print("error: ffmpeg ตัวนี้ไม่มี filter rubberband — ใช้ --method resample",
+        print("error: ffmpeg ตัวนี้ไม่มี filter rubberband — ใช้ --method hybrid",
               file=sys.stderr)
         return 2
     info = audio_io.probe(args.input)
@@ -370,9 +370,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="shift the key by N semitones (-12..+12), or auto "
                              "to fit your saved vocal range")
     p_file.add_argument("--method", choices=transpose.METHODS,
-                        default="resample",
-                        help="how to shift the key (rubberband needs an ffmpeg "
-                             "built with it)")
+                        default=transpose.DEFAULT_METHOD,
+                        help="how to shift the key (default: hybrid; rubberband "
+                             "needs an ffmpeg built with it)")
     p_file.set_defaults(func=cmd_file)
 
     p_live = sub.add_parser("live", help="process system audio in real time")

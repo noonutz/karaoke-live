@@ -78,7 +78,7 @@ class FileTests(_Base):
                                        "--transpose", "-2")
         self.assertEqual(code, 0)
         self.assertAlmostEqual(_peak_hz(target), 392.0, delta=2.0)
-        self.assertIn("resample", out)
+        self.assertIn("hybrid", out)
         self.assertIn("(-2", out)
         self.assertEqual(len(audio_io.load(target, SR)), 4 * SR)
 

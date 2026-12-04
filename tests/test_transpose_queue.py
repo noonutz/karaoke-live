@@ -132,7 +132,7 @@ class ShiftedFileTests(_Base):
         stems = self.make_stems()
         self.assertIsNone(transpose.shifted_stem_paths(stems, -2))
         paths, method = transpose.shift_stems(stems, -2)
-        self.assertEqual(method, "resample")
+        self.assertEqual(method, "hybrid")
         self.assertEqual(transpose.shifted_stem_paths(stems, -2), paths)
         self.assertEqual(Path(paths["bass"]),
                          Path(stems["vocals"]).parent / "transpose_-2" / "bass.wav")
