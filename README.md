@@ -25,7 +25,7 @@
 - **A setlist** that splits queued songs into four stems in the background; while you sing, cut the drums, loop four bars or set the vocal level.
 - **Key change to fit your range:** −12 to +12 semitones from the command line, −6 to +6 in the panel, even while the song plays.
 - **`karaokelive doctor`** checks an installation step by step and writes a report.
-- **Runs on your computer:** no cloud service, no audio uploaded. The panel listens on `127.0.0.1` unless you change `--host`; `demucs` downloads its model weights on first use.
+- **Runs on your computer:** no cloud service, no audio uploaded. The panel listens on `127.0.0.1` unless you change `--host`, and refuses requests from other web pages; `demucs` downloads its model weights on first use.
 
 ## Quick start
 
@@ -42,7 +42,7 @@ A virtual cable is a driver that hands the sound of one program to another.
 ### Install
 
 ```bash
-git clone --branch v0.2.0 https://github.com/noonutz/karaoke-live
+git clone --branch v0.2.1 https://github.com/noonutz/karaoke-live
 cd karaoke-live
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
@@ -52,8 +52,8 @@ pip install -e ".[live]"         # live audio
 For the setlist and the `demucs` engine, also run `pip install -e ".[ml]"`: a large download
 (PyTorch and Demucs).
 
-Without a clone: `pip install "karaoke-live[live] @ git+https://github.com/noonutz/karaoke-live@v0.2.0"`.
-Leave out `--branch v0.2.0` to follow `master`.
+Without a clone: `pip install "karaoke-live[live] @ git+https://github.com/noonutz/karaoke-live@v0.2.1"`.
+Leave out `--branch v0.2.1` to follow `master`.
 
 ### First run
 
@@ -182,7 +182,7 @@ Measured on a Linux machine without audio hardware; method in the
 | Limiter | +12 dB over full scale comes out at **exactly 1.0**; ten 512-frame blocks are bit-identical to one of 5120 |
 | Key change, pitch | tones 41–880 Hz within **0.3 cents** of the target (synthetic) |
 | Key change, timing | 120 short hits: energy centre moves at most **2.7 ms** at −2 and **14.5 ms** at −12 (synthetic) |
-| Test suite | **280 tests**, no internet and no audio device; numpy and ffmpeg only |
+| Test suite | **308 tests**, no internet and no audio device; numpy and ffmpeg only |
 
 **Not verified yet:** real audio devices, the demucs weights, the microphone, the overlay inside
 OBS, the panel on a real phone or in Safari and Firefox, and how the key change sounds on real

@@ -21,8 +21,9 @@ from . import __version__, audio_io, realtime
 from . import transpose
 from .engines import ENGINES, create_engine
 from .engines.demucs_ml import require_demucs
-from .errors import SetupProblem
+from .errors import SetupProblem, UnreadableInput
 from .keydetect import NOTE_NAMES, detect_key, transpose_key
+from .prerender import kill_separations, run_demucs
 from .range import Profile, estimate_range, fit_song, midi_to_name, name_to_midi
 from .realtime import LiveRouter, format_devices, list_devices
 
@@ -51,6 +52,7 @@ def _stoppable() -> Iterator[None]:
             first.append(time.monotonic())
             raise KeyboardInterrupt
         if time.monotonic() - first[0] >= _FORCE_STOP_S:
+            kill_separations()
             os._exit(130)
 
     replaced = {}
@@ -377,16 +379,18 @@ def cmd_range(args) -> int:
 
 def cmd_prerender(args) -> int:
     """Offline separation with the demucs CLI; the best-quality option."""
-    import shutil
-    import subprocess
-
+    audio_io.probe(args.input)  # refuse a bad file before demucs does, loudly
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
     python = sys.executable
     cmd = [python, "-m", "demucs.separate", "--two-stems", "vocals",
            "-n", args.model, "-o", str(outdir), str(args.input)]
-    print(" ".join(cmd))
-    subprocess.run(cmd, check=True)
+    print(" ".join(cmd), flush=True)
+    done = run_demucs(cmd, capture=False)
+    if done.returncode != 0:
+        print(f"error: demucs แยกเสียงไม่สำเร็จ (exit {done.returncode}) "
+              "ดูข้อความด้านบน", file=sys.stderr)
+        return 1
     stems = sorted(outdir.rglob("no_vocals.*"))
     if stems:
         print(f"\ninstrumental: {stems[0]}")
@@ -475,6 +479,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_ui = sub.add_parser("ui", help="serve the local web control panel")
     p_ui.add_argument("--port", type=int, default=8765)
     p_ui.add_argument("--host", default="127.0.0.1")
+    p_ui.add_argument("--allow-host", action="append", default=[],
+                      metavar="NAME",
+                      help="with --host: also answer to this machine name, "
+                           "such as studio.local (repeat for more)")
     p_ui.add_argument("--demo", action="store_true",
                       help="try the panel with made-up songs and signal; "
                            "needs no audio device and leaves your queue alone")
@@ -536,9 +544,13 @@ def cmd_doctor(args) -> int:
 def cmd_ui(args) -> int:
     from .ui import ControlPanel
 
-    panel = ControlPanel(port=args.port, host=args.host, demo=args.demo)
+    panel = ControlPanel(port=args.port, host=args.host, demo=args.demo,
+                         allow_hosts=args.allow_host)
     print(f"เปิดแผงควบคุมที่ http://{args.host}:{args.port} "
           f"กด Ctrl-C เพื่อหยุด", flush=True)
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        _say("เครื่องอื่นให้เปิดแผงด้วยเลข IP ของเครื่องนี้ "
+             "ถ้าจะเปิดด้วยชื่อเครื่อง ให้เพิ่ม --allow-host ชื่อเครื่อง")
     if args.demo:
         _say("โหมดทดลอง: เพลงและสัญญาณเป็นของสมมติ ไม่แตะคิวจริงของคุณ")
     code = 0
@@ -553,7 +565,9 @@ def cmd_ui(args) -> int:
     finally:
         _say("\nกำลังหยุดแผงควบคุม ...")
         if panel.rendering_shifts:
-            _say("ยกเลิกการเลื่อนคีย์ที่ยังไม่เสร็จ (จะทำต่อเมื่อเปิดแผงครั้งหน้า)")
+            # The demo queue is thrown away, so nothing is picked up later.
+            later = "" if args.demo else " (จะทำต่อเมื่อเปิดแผงครั้งหน้า)"
+            _say("ยกเลิกการเลื่อนคีย์ที่ยังไม่เสร็จ" + later)
         panel.shutdown()
     _say("หยุดแผงควบคุมแล้ว")
     return code
@@ -736,7 +750,7 @@ def main(argv: list[str] | None = None) -> int:
         except KeyboardInterrupt:
             _say("\nยกเลิกแล้ว", sys.stderr)
             return 130
-        except SetupProblem as exc:
+        except (SetupProblem, UnreadableInput) as exc:
             _say(f"error: {exc}", sys.stderr)
             return 1
 

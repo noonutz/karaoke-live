@@ -57,19 +57,34 @@ Routes (all JSON is `application/json; charset=utf-8`):
   (payload also carries `now_playing`, `queue_count`, `stems` and the settings
   another screen may have changed)
 
-Anything else is a 404. Local only, so no CORS handling.
+Anything else is a 404.
+
+Only the panel's own pages and local programs are answered, so that another web
+page open in the same browser can neither command the panel nor read it:
+
+* every request: `Host` names this panel (`localhost`, `127.0.0.1`, `[::1]`,
+  or what `allow_hosts` lists; any numeric address once `host` faces the
+  network) with the panel's port, which a DNS name rebound to this computer
+  cannot do, and an `Origin`, when sent, is `http://` that same address: 403
+* every POST: `Content-Type: application/json`, which another origin cannot
+  send without a preflight that is never granted: 415
+
+No CORS headers are ever sent.
 """
 from __future__ import annotations
 
 import collections
 import functools
+import ipaddress
 import json
 import logging
 import math
 import os
 import queue
 import random
+import re
 import socketserver
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -110,6 +125,51 @@ WEB_DIR = Path(__file__).resolve().parent / "web"
 _FONT_FILES = {"anuphan-thai.woff2": "font/woff2",
                "anuphan-latin.woff2": "font/woff2",
                "OFL.txt": "text/plain; charset=utf-8"}
+
+#: The names this computer's own browser and programs use for it.
+_LOCAL_NAMES = frozenset({"localhost", "127.0.0.1", "::1"})
+#: `name`, `name:port` or `[v6]:port`, lower case: a `Host` header.
+_AUTHORITY = re.compile(r"(?:\[(?P<v6>[0-9a-f:.]+)\]|(?P<name>[a-z0-9_.-]+))"
+                        r"(?::(?P<port>[0-9]{1,5}))?")
+
+
+def _address(name: str):
+    """`name` as an IP address, or None when it is a name."""
+    try:
+        return ipaddress.ip_address(name)
+    except ValueError:
+        return None
+
+
+def _canonical_name(name: str) -> str:
+    """One spelling per host: lower case, no brackets or final dot."""
+    name = name.strip().lower().strip("[]").rstrip(".")
+    address = _address(name)
+    return name if address is None else str(address)
+
+
+def _split_authority(value: str) -> tuple[str, int] | None:
+    """`(name, port)` of a `Host` value (port 80 when left out), else None."""
+    found = _AUTHORITY.fullmatch(value.strip().lower())
+    if found is None:
+        return None
+    name = _canonical_name(found["v6"] or found["name"])
+    return (name, int(found["port"] or 80)) if name else None
+
+
+def _listed_name(value: str) -> str:
+    """The name in an `allow_hosts` entry; a pasted address is fine too."""
+    text = value.strip().lower()
+    if "://" in text:
+        text = text.split("://", 1)[1].split("/", 1)[0]
+    if _address(text) is not None:  # a bare IPv6 address has its own colons
+        return _canonical_name(text)
+    found = _split_authority(text)
+    if found is None:
+        raise SetupProblem(f"ชื่อเครื่องใน --allow-host ใช้ไม่ได้: {value!r} "
+                           f"(ตัวอย่างที่ใช้ได้: studio.local)")
+    return found[0]
+
 
 #: Keys cycled through in demo mode: (tonic, mode, camelot).
 _DEMO_KEYS = (
@@ -694,9 +754,12 @@ class ControlPanel:
 
     def __init__(self, port: int = 8765, host: str = "127.0.0.1",
                  demo: bool = False, setlist: Setlist | None = None,
-                 prerender: PrerenderWorker | None = None):
+                 prerender: PrerenderWorker | None = None,
+                 allow_hosts: tuple[str, ...] | list[str] = ()):
         self.host = host
         self.port = int(port)
+        #: Further names, beside this computer's own, a request may be for.
+        self.allow_hosts = frozenset(_listed_name(n) for n in allow_hosts)
         self.demo = bool(demo)
         # Demo mode without a queue of its own: an invented one, thrown away at
         # shutdown, so trying the panel never touches the user's songs.
@@ -2017,6 +2080,46 @@ class ControlPanel:
             return self._server.server_address[1]
         return self.port
 
+    def _takes_name(self, name: str) -> bool:
+        if name in _LOCAL_NAMES or name in self.allow_hosts:
+            return True
+        bind = _canonical_name(self.host)
+        if name == bind:
+            return True
+        address = _address(bind)
+        if bind == "localhost" or (address is not None and address.is_loopback):
+            return False
+        # Facing the network (`--host`): any address typed as numbers. A page
+        # from elsewhere cannot pose as one the way a DNS name can.
+        return _address(name) is not None
+
+    def allows_host(self, header: str) -> bool:
+        """Whether a request whose `Host` is `header` is for this panel."""
+        asked = _split_authority(header)
+        return (asked is not None and asked[1] == self.bound_port
+                and self._takes_name(asked[0]))
+
+    def refusal(self, hosts: list[str], origins: list[str]) -> str | None:
+        """Why a request with these headers goes unanswered, in Thai."""
+        asked = _split_authority(hosts[0]) if len(hosts) == 1 else None
+        if asked is None:
+            return "ปฏิเสธคำขอ: ไม่ได้บอกที่อยู่ของแผง (Host) หรือบอกมาผิดรูปแบบ"
+        name, port = asked
+        if not self._takes_name(name):
+            return (f"ปฏิเสธคำขอ: แผงนี้ไม่รับชื่อที่อยู่ “{name}” "
+                    f"ถ้าเป็นชื่อเครื่องของคุณเอง "
+                    f"ให้เปิดแผงใหม่ด้วย --allow-host {name}")
+        if port != self.bound_port:
+            return ("ปฏิเสธคำขอ: เลขพอร์ตในที่อยู่ไม่ตรงกับพอร์ตของแผง "
+                    f"({self.bound_port})")
+        if not origins:
+            return None
+        origin = origins[0].strip().lower()
+        if (len(origins) == 1 and origin.startswith("http://")
+                and _split_authority(origin[len("http://"):]) == asked):
+            return None
+        return "ปฏิเสธคำขอ: คำสั่งมาจากหน้าเว็บอื่น ไม่ใช่หน้าแผงนี้"
+
     def _create_server(self) -> ThreadingHTTPServer:
         server = _PanelServer((self.host, self.port), _PanelHandler)
         server.panel = self  # type: ignore[attr-defined]
@@ -2114,6 +2217,12 @@ class _PanelServer(ThreadingHTTPServer):
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
 
+    def handle_error(self, request, client_address) -> None:
+        """Say nothing when the browser hung up; report everything else."""
+        if isinstance(sys.exc_info()[1], (ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
+
 
 class _PanelHandler(BaseHTTPRequestHandler):
     server_version = "karaoke-live-ui/0.2"
@@ -2134,6 +2243,44 @@ class _PanelHandler(BaseHTTPRequestHandler):
             # the browser closed the tab or the SSE reader went away -- normal
             # for a local control panel, and not worth a traceback in the log
             pass
+
+    def _text(self, code: int, message: str) -> None:
+        body = message.encode("utf-8")
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _drain(self) -> None:
+        """Take the body in before refusing, or the answer is lost to a reset."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return
+        if 0 < length <= MAX_JSON_BODY_BYTES:
+            self.rfile.read(length)
+
+    def _refuse(self, code: int, why: str) -> None:
+        if self.command == "POST":
+            self._drain()
+        if self.path.startswith("/api/"):
+            self._json(code, {"error": why})
+        else:
+            self._text(code, why)
+
+    def _from_elsewhere(self) -> bool:
+        """Refuse, and say so, a request another web page could be making."""
+        panel: ControlPanel = self.server.panel  # type: ignore[attr-defined]
+        why = panel.refusal(self.headers.get_all("Host") or [],
+                            self.headers.get_all("Origin") or [])
+        if why is None:
+            return False
+        self._refuse(403, why)
+        return True
 
     def _read_json_body(self) -> tuple[int | None, dict]:
         raw_value = self.headers.get("Content-Length")
@@ -2158,6 +2305,8 @@ class _PanelHandler(BaseHTTPRequestHandler):
 
     # -- routes ---------------------------------------------------------
     def do_GET(self) -> None:
+        if self._from_elsewhere():
+            return
         path = urlsplit(self.path).path
         panel: ControlPanel = self.server.panel  # type: ignore[attr-defined]
         if path == "/":
@@ -2203,6 +2352,8 @@ class _PanelHandler(BaseHTTPRequestHandler):
             self._json(404, {"error": "ไม่พบเส้นทางนี้ (404)"})
 
     def do_POST(self) -> None:
+        if self._from_elsewhere():
+            return
         path = urlsplit(self.path).path
         panel: ControlPanel = self.server.panel  # type: ignore[attr-defined]
         if path not in ("/api/config", "/api/start", "/api/stop",
@@ -2211,7 +2362,11 @@ class _PanelHandler(BaseHTTPRequestHandler):
                         "/api/queue/run", "/api/queue/play", "/api/queue/stop",
                         "/api/queue/transpose",
                         "/api/playback", "/api/panic"):
-            self._json(404, {"error": "ไม่พบเส้นทางนี้ (404)"})
+            self._refuse(404, "ไม่พบเส้นทางนี้ (404)")
+            return
+        kind = (self.headers.get("Content-Type") or "").split(";")[0]
+        if kind.strip().lower() != "application/json":
+            self._refuse(415, "คำขอต้องส่ง Content-Type: application/json")
             return
         fail, body = self._read_json_body()
         if fail is not None:

@@ -7,12 +7,15 @@ encodes the result, so the Python side never grows a codec zoo.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+from .errors import UnreadableInput
 
 
 class FFmpegMissing(RuntimeError):
@@ -33,6 +36,30 @@ def _ffprobe() -> str:
     return exe
 
 
+def _read(cmd: list[str], source: str | Path,
+          **kwargs) -> subprocess.CompletedProcess:
+    """Run ffmpeg or ffprobe on `source`; a refusal becomes `UnreadableInput`."""
+    try:
+        return subprocess.run(cmd, capture_output=True, check=True, **kwargs)
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode < 0:  # killed: nothing to say about the file
+            raise
+        raise UnreadableInput(_why_unreadable(str(source))) from exc
+
+
+def _why_unreadable(source: str) -> str:
+    # Looked at only after ffmpeg gave up: it also reads URLs and pipes.
+    if "://" not in source:
+        path = Path(source)
+        if path.is_dir():
+            return f"{source} เป็นโฟลเดอร์ ไม่ใช่ไฟล์เสียง"
+        if not path.exists():
+            return f"ไม่พบไฟล์: {source}"
+        if not os.access(path, os.R_OK):
+            return f"ไม่มีสิทธิ์อ่านไฟล์: {source}"
+    return f"อ่านเสียงจากไฟล์นี้ไม่ได้: {source} (ไฟล์อาจเสีย หรือไม่มีเสียง)"
+
+
 @dataclass
 class MediaInfo:
     path: str
@@ -42,11 +69,11 @@ class MediaInfo:
 
 
 def probe(path: str | Path) -> MediaInfo:
-    out = subprocess.run(
+    out = _read(
         [_ffprobe(), "-v", "error", "-select_streams", "a:0",
          "-show_entries", "stream=sample_rate,channels:format=duration",
          "-of", "json", str(path)],
-        capture_output=True, text=True, check=True,
+        path, text=True,
     ).stdout
     data = json.loads(out)
     stream = (data.get("streams") or [{}])[0]
@@ -60,11 +87,11 @@ def probe(path: str | Path) -> MediaInfo:
 
 def load(path: str | Path, sample_rate: int, channels: int = 2) -> np.ndarray:
     """Decode any media file to float32 (frames, channels) at `sample_rate`."""
-    proc = subprocess.run(
+    proc = _read(
         [_ffmpeg(), "-v", "error", "-i", str(path),
          "-f", "f32le", "-acodec", "pcm_f32le",
          "-ac", str(channels), "-ar", str(sample_rate), "-"],
-        capture_output=True, check=True,
+        path,
     )
     pcm = np.frombuffer(proc.stdout, dtype="<f4")
     if channels == 1:

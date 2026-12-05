@@ -24,6 +24,22 @@ from karaokelive.setlist import Item, Setlist, default_state_dir
 
 HEX8 = re.compile(r"^[0-9a-f]{8}$")
 
+#: A stand-in for `python -m demucs.separate`: the song file holds a number, and
+#: each of the four stems gets that many frames, where demucs would write them.
+FAKE_SIZED_SEPARATE = """
+import sys, wave
+from pathlib import Path
+
+args = sys.argv[1:]
+out, source = Path(args[args.index("-o") + 1]), Path(args[-1])
+folder = out / args[args.index("-n") + 1] / source.stem
+folder.mkdir(parents=True, exist_ok=True)
+for stem in ("vocals", "drums", "bass", "other"):
+    with wave.open(str(folder / (stem + ".wav")), "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000)
+        w.writeframes(bytes(4 * int(source.read_text())))
+"""
+
 
 def _wait_for(sl: Setlist, id: str, status: str, timeout: float = 10.0) -> Item:
     deadline = time.monotonic() + timeout
@@ -256,7 +272,7 @@ class WorkerTests(unittest.TestCase):
 
         sl = self.make()
         item = sl.add("/music/song.mp3")
-        with mock.patch("karaokelive.prerender.subprocess.run",
+        with mock.patch("karaokelive.prerender.run_demucs",
                         side_effect=fake_demucs):
             stems = separate_file("/music/song.mp3",
                                   str(self.dir / "stems"))
@@ -304,11 +320,47 @@ class WorkerTests(unittest.TestCase):
                 (track_dir / f"{stem}.wav").write_bytes(b"not audio at all")
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-        with mock.patch("karaokelive.prerender.subprocess.run",
+        with mock.patch("karaokelive.prerender.run_demucs",
                         side_effect=fake_demucs):
             with self.assertRaises(RuntimeError) as ctx:
                 separate_file("/music/song.mp3", str(self.dir / "stems"))
         self.assertIn("vocals", str(ctx.exception))
+
+    def test_songs_with_the_same_file_name_keep_their_own_stems(self):
+        from unittest import mock
+
+        package = self.dir / "fake" / "demucs"
+        package.mkdir(parents=True)
+        (package / "__init__.py").write_text("")
+        (package / "separate.py").write_text(FAKE_SIZED_SEPARATE)
+        env = mock.patch.dict(os.environ, {"PYTHONPATH": str(package.parent)})
+        env.start()
+        self.addCleanup(env.stop)
+        stems_dir = self.dir / "stems"
+        sl = self.make()
+        # a song separated by an older version stays where the queue says it is
+        old = sl.add("/music/old/song.mp3")
+        old_paths = {"vocals": str(stems_dir / "htdemucs" / "song" / "v.wav")}
+        sl.set_status(old.id, "ready", stems=old_paths)
+        wanted = {}
+        for folder, frames in (("first", 4800), ("second", 9600)):
+            song = self.dir / folder / "song.mp3"
+            song.parent.mkdir()
+            song.write_text(str(frames))
+            wanted[sl.add(str(song)).id] = frames
+        worker = PrerenderWorker(sl, str(stems_dir), poll_s=0.05)
+        worker.start()
+        try:
+            done = [_wait_for(sl, item_id, "ready", 60) for item_id in wanted]
+        finally:
+            worker.stop()
+        for item in done:
+            for path in item.stems.values():
+                with wave.open(path, "rb") as wav:
+                    self.assertEqual(wav.getnframes(), wanted[item.id], path)
+                self.assertEqual(Path(path).relative_to(stems_dir).parts[0],
+                                 item.id)
+        self.assertEqual(sl.get(old.id).stems, old_paths)
 
     def test_failure_marks_failed_and_does_not_retry(self):
         sl = self.make()
@@ -377,7 +429,7 @@ class SeparateFileTimeoutTests(unittest.TestCase):
             raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout"))
 
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch("karaokelive.prerender.subprocess.run",
+            with mock.patch("karaokelive.prerender.run_demucs",
                             side_effect=hung) as fake:
                 with self.assertRaises(RuntimeError) as ctx:
                     separate_file("/music/song.mp3", tmp,
