@@ -6,127 +6,307 @@
 <title>karaoke-live — overlay</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23f4e04a' stroke-width='8'/%3E%3C/svg%3E">
 <style>
-@font-face{font-family:Anuphan;font-style:normal;font-weight:100 700;font-display:swap;src:url(/fonts/anuphan-thai.woff2) format("woff2");unicode-range:U+02D7,U+0303,U+0331,U+0E01-0E5B,U+200C-200D,U+25CC}
-@font-face{font-family:Anuphan;font-style:normal;font-weight:100 700;font-display:swap;src:url(/fonts/anuphan-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-html,body{background:transparent;margin:0}
-body{
-  --s:1; color:#f6f3ec;
-  font-family:Anuphan,"Noto Sans Thai",system-ui,sans-serif;
-  font-size:calc(22px * var(--s)); line-height:1.4;
+/* What stream viewers see: one card in a corner, a yellow key block joined to
+   a charcoal title plate. Nothing is drawn when nothing is on. OBS 32 runs
+   Chromium 127, so nothing newer is used here. */
+@font-face{font-family:Anuphan;font-style:normal;font-weight:100 700;font-display:block;src:url(/fonts/anuphan-thai.woff2) format("woff2");unicode-range:U+02D7,U+0303,U+0331,U+0E01-0E5B,U+200C-200D,U+25CC}
+@font-face{font-family:Anuphan;font-style:normal;font-weight:100 700;font-display:block;src:url(/fonts/anuphan-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+:root{
+  --edge:#4a4556; --ink:#f6f3ec; --ink2:#cdc7d8; --cream:#efeae0; --pen:#1a1410;
+  --yellow:#f4e04a; --blue:#8fd0ff; --coral:#ff8d80;
 }
-/* a nearly solid charcoal card: bright camera pictures behind it do not matter */
-.strip{
-  display:inline-flex; align-items:center; gap:.7em;
-  margin:12px; padding:.2em .9em .25em; border-radius:.65em;
-  background:rgba(29,27,34,.92); box-shadow:0 2px 14px rgba(0,0,0,.35);
-  white-space:nowrap; text-shadow:0 1px 2px rgba(0,0,0,.6);
-}
-.label{font-weight:700}
-.key{font-size:calc(44px * var(--s)); font-weight:700; color:#f4e04a; line-height:1.3}
-.camelot{font-weight:700; border:2px solid #efeae0; border-radius:.35em; padding:0 .4em; line-height:1.35}
-.bpm,.chord{font-weight:700; font-variant-numeric:tabular-nums}
-.chord-label{font-size:.75em; font-weight:500; color:#c4bdd0; margin-right:.4em}
-.age{font-size:.8em; font-weight:500; color:#c4bdd0}
+html,body{margin:0;background:transparent;overflow:hidden}
+body{font-family:Anuphan,"Noto Sans Thai",system-ui,sans-serif;color:var(--ink);
+  font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;
+  font-synthesis:none;text-rendering:geometricPrecision}
 [hidden]{display:none !important}
-.fade .anim{transition:opacity .2s ease}
-.fade.swap .anim{opacity:0}
-@media (prefers-reduced-motion:reduce){
-  .fade .anim{transition:none}
-}
+/* --u is one design pixel; the script sets it from the source's size */
+.ov{position:fixed;inset:0;pointer-events:none;--u:1px}
+.card{position:absolute;display:flex;align-items:stretch;visibility:hidden;opacity:0;
+  border-radius:calc(24 * var(--u));overflow:hidden;
+  box-shadow:0 calc(10 * var(--u)) calc(30 * var(--u)) rgba(0,0,0,.38)}
+.keybox{background:var(--yellow);color:var(--pen);box-sizing:border-box;flex:none;
+  min-width:calc(248 * var(--u));padding:calc(12 * var(--u)) calc(26 * var(--u)) calc(18 * var(--u));
+  display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.name{font-size:calc(112 * var(--u));font-weight:700;line-height:1.14;letter-spacing:-.015em}
+.shift{font-size:calc(40 * var(--u));font-weight:700;line-height:1.35;white-space:nowrap}
+/* nearly solid, so that any picture behind loses */
+.plate{background:rgba(29,27,34,.95);box-sizing:border-box;flex:0 1 auto;
+  min-width:calc(420 * var(--u));max-width:calc(760 * var(--u));
+  padding:calc(18 * var(--u)) calc(38 * var(--u)) calc(20 * var(--u)) calc(32 * var(--u));
+  display:flex;flex-direction:column;justify-content:center}
+.keybox[hidden] + .plate{min-width:0}
+.title{font-size:calc(54 * var(--u));font-weight:700;line-height:1.34;text-wrap:balance;
+  overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.artist{font-size:calc(36 * var(--u));font-weight:500;line-height:1.45;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{display:flex;gap:calc(28 * var(--u));font-size:calc(32 * var(--u));font-weight:500;
+  line-height:1.45;color:var(--cream);white-space:nowrap}
+.sub.busy{color:var(--blue);font-weight:700}
+.dot{align-self:center;width:calc(18 * var(--u));height:calc(18 * var(--u));border-radius:50%;
+  background:var(--coral);margin-right:calc(-14 * var(--u))}
+/* these two never widen the plate; they end in an ellipsis instead */
+.next,.label{font-size:calc(29 * var(--u));font-weight:500;line-height:1.45;color:var(--ink2);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:0;min-width:100%}
+.rail{height:calc(7 * var(--u));margin-top:calc(12 * var(--u));border-radius:calc(4 * var(--u));
+  background:var(--edge);overflow:hidden}
+.rail i{display:block;height:100%;background:var(--yellow);transform-origin:0 50%}
+
+/* a vertical canvas */
+.portrait .name{font-size:calc(104 * var(--u))}
+.portrait .plate{min-width:calc(400 * var(--u));max-width:none}
+.portrait .title{font-size:calc(52 * var(--u));-webkit-line-clamp:3}
+.portrait .artist{font-size:calc(40 * var(--u))}
+.portrait .sub{font-size:calc(36 * var(--u));flex-wrap:wrap;row-gap:0;white-space:normal}
+.portrait .next,.portrait .label{font-size:calc(36 * var(--u))}
+
+/* a source too small for a canvas, such as a strip: keep the sizes, drop extras */
+.small .keybox{padding:calc(8 * var(--u)) calc(22 * var(--u)) calc(12 * var(--u))}
+.small .name{font-size:calc(88 * var(--u))}
+.small .shift{font-size:calc(34 * var(--u))}
+.small .plate{min-width:0}
+.small .title{font-size:calc(50 * var(--u))}
+.small .plate.busy .title{-webkit-line-clamp:1}
+.small .artist,.small .next,.small .rail{display:none}
 </style>
 </head>
 <body>
-<div class="strip fade" id="strip">
-  <span class="anim label" id="label" hidden></span>
-  <span class="anim key" id="key">—</span>
-  <span class="anim camelot" id="camelot">—</span>
-  <span class="anim bpm" id="bpm">— BPM</span>
-  <span class="anim chord" id="chord"><span class="chord-label">คอร์ด</span><span id="chordName">—</span></span>
-  <span class="age" id="age">อัปเดตล่าสุด —</span>
+<div class="ov" id="ov">
+  <div class="card" id="card">
+    <div class="keybox" id="keybox"><div class="name" id="name"></div><div class="shift" id="shift"></div></div>
+    <div class="plate" id="plate">
+      <div class="title" id="title"></div>
+      <div class="artist" id="artist"></div>
+      <div class="sub" id="sub"><span class="dot" id="dot"></span><span id="one"></span><span id="two"></span></div>
+      <div class="next" id="next"></div>
+      <div class="label" id="label"></div>
+      <div class="rail" id="rail"><i id="fill"></i></div>
+    </div>
+  </div>
 </div>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const els = {
-  strip: $("strip"), label: $("label"), key: $("key"), camelot: $("camelot"),
-  bpm: $("bpm"), chord: $("chord"), chordName: $("chordName"), age: $("age"),
+const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const LIVE_KEY_HOLD_MS = 3000;  // a new live key must last this long to be shown
+const SILENCE_MS = 3000;        // frames come every 500 ms; then nothing is drawn
+const RECONNECT_MS = 6000;      // an open but silent stream is dropped
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ---------------- options from the address ---------------- */
+const query = new URLSearchParams(location.search);
+function number(name, low, high) {
+  const value = parseFloat(query.get(name));
+  return Number.isFinite(value) && value >= low && value <= high ? value : null;
+}
+const simple = query.get("simple") === "1";
+const wanted = (name) => !simple && query.get(name) !== "0";
+const OPTIONS = {
+  scale: number("scale", 0.01, 4) || 1,
+  label: (query.get("label") || "").trim(),
+  next: wanted("next"), time: wanted("time"), bpm: wanted("bpm"),
+  chord: wanted("chord"), artist: !simple,
+  pos: ["tl", "tr", "bl", "br"].includes(query.get("pos")) ? query.get("pos") : "tl",
+  x: number("x", 0, 4000), y: number("y", 0, 4000),
 };
-const q = new URLSearchParams(location.search);
-const scale = parseFloat(q.get("scale"));
-if (Number.isFinite(scale) && scale > 0 && scale <= 4) {
-  document.body.style.setProperty("--s", String(scale));
+
+/* ---------------- a frame -> what a viewer may see ---------------- */
+const known = (k) => !!(k && NOTES.includes(k.key));
+// The same short names everywhere on the overlay: G, D#m.
+const keyName = (k) => (known(k) ? k.key + (k.mode === "minor" ? "m" : "") : "");
+const shiftWords = (n) => (n < 0 ? "ลด " + -n : n > 0 ? "เพิ่ม " + n : "คีย์ต้นฉบับ");
+
+const heard = { name: "", candidate: "", since: 0 };  // the live key
+function steadyKey(name, now) {
+  if (!name || name === heard.name) heard.candidate = "";
+  else if (!heard.name) heard.name = name;
+  else if (name !== heard.candidate) { heard.candidate = name; heard.since = now; }
+  else if (now - heard.since >= LIVE_KEY_HOLD_MS) { heard.name = name; heard.candidate = ""; }
+  return heard.name;
 }
-const label = q.get("label");
-if (label) { els.label.textContent = label; els.label.hidden = false; }
-const simple = q.get("simple") === "1";
-if (simple) { els.bpm.hidden = true; els.chord.hidden = true; }
-const REDUCED = window.matchMedia
-  && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-let keyUpdatedAt = null, keyNote = null, lastKey = "";
-function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
-function paintKey(k) {
-  const name = (k && k.key) ? k.key + " " + (k.mode || "") : "—";
-  if (name !== lastKey && !REDUCED) {
-    lastKey = name;
-    els.strip.classList.add("swap");
-    setTimeout(() => {
-      setText(els.key, lastKey);
-      els.strip.classList.remove("swap");
-    }, 130);
-  } else if (!els.strip.classList.contains("swap")) {
-    lastKey = name;
-    setText(els.key, name);
+
+// Unknown values are empty strings, so their line is gone rather than a dash.
+function view(d) {
+  const np = d && d.now_playing;
+  const activity = !d ? "idle" : d.activity;
+  if (activity !== "live") heard.name = heard.candidate = "";
+  if (activity === "queue" && np) {
+    const sounding = d.key && d.key.source === "item" ? keyName(d.key) : "";
+    const shift = Number(np.transpose) || 0;
+    const original = shift ? keyName(np.original_key) : "";
+    const change = !np.pending ? ""
+      : known(np.pending) ? "กำลังเปลี่ยนเป็น " + keyName(np.pending) : "กำลังเปลี่ยนคีย์";
+    const length = Number(np.duration_s) || 0;
+    return {
+      kind: "queue", id: "q:" + np.id, title: np.title || "เพลงในคิว", artist: np.artist || "",
+      key: sounding, shiftText: shiftWords(shift), busy: !!change,
+      one: change || (original ? "จากต้นฉบับ " + original
+        : !sounding && shift ? "เลื่อนคีย์ " + shiftWords(shift) : ""),
+      two: "",
+      next: d.next && d.next.title ? "ถัดไป " + d.next.title : "",
+      progress: length ? Math.min(1, (Number(np.position_s) || 0) / length) : null,
+    };
   }
-  setText(els.camelot, (k && k.camelot) || "—");
-  // A queued song's key is fixed: say how it was shifted instead of an age.
-  const shift = k && k.source === "item" ? Number(k.transpose) || 0 : 0;
-  keyNote = !(k && k.key && k.source === "item") ? null
-    : shift ? "เลื่อนคีย์ " + (shift > 0 ? "+" + shift : "−" + (-shift)) : "คีย์ของเพลง";
-  keyUpdatedAt = (k && typeof k.updated_at === "number")
-    ? k.updated_at * 1000 : null;
-  tickAge();
+  if (activity === "live") {
+    const chord = typeof d.chord === "string" && d.chord !== "?" ? d.chord : "";
+    const bpm = d.tempo && Number(d.tempo.bpm);
+    return {
+      kind: "live", id: "live", title: "เสียงสด", artist: "",
+      key: steadyKey(keyName(d.key), performance.now()), shiftText: "คีย์ตอนนี้", busy: false,
+      one: OPTIONS.chord && chord ? "คอร์ด " + chord : "",
+      two: OPTIONS.bpm && bpm ? Math.round(bpm) + " BPM" : "",
+      next: "", progress: null,
+    };
+  }
+  return null;  // nothing on: whatever the other fields still hold is stale
 }
-function paintTempo(t) {
-  setText(els.bpm, (t && typeof t.bpm === "number")
-    ? Math.round(t.bpm) + " BPM" : "— BPM");
+
+/* ---------------- size and place ---------------- */
+let layout = null;
+function arrange() {
+  const W = innerWidth, H = innerHeight, near = (ratio) => Math.abs(ratio - 16 / 9) < 0.06;
+  let kind = "small", factor = Math.min(1, W / 800);
+  if (H > W && (near(H / W) ? W >= 480 : H >= 960)) {
+    kind = "portrait"; factor = near(H / W) ? W / 1080 : Math.min(1, W / 1080);
+  } else if (near(W / H) && W >= 960) {
+    kind = "landscape"; factor = W / 1920;
+  } else if (W >= 1280 && H >= 600) {
+    kind = "landscape"; factor = 1;
+  }
+  const bottom = OPTIONS.pos[0] === "b";
+  const margin = kind === "small" ? [12, 12]
+    : kind === "portrait" ? [48 * factor, (bottom ? 420 : 200) * factor]
+    : [64 * factor, (bottom ? 96 : 64) * factor];
+  const x = OPTIONS.x === null ? margin[0] : OPTIONS.x;
+  const y = OPTIONS.y === null ? margin[1] : OPTIONS.y;
+  const side = Math.min(x, margin[0]);  // the room kept on the far side
+  $("ov").className = "ov " + kind;
+  const style = $("card").style;
+  style.left = style.right = style.top = style.bottom = "";
+  style[OPTIONS.pos[1] === "r" ? "right" : "left"] = x + "px";
+  style[bottom ? "bottom" : "top"] = y + "px";
+  style.maxWidth = Math.max(0, W - x - side) + "px";
+  layout = { kind, unit: OPTIONS.scale * factor, width: W - x - side, height: H - y - Math.min(y, margin[1]) };
 }
-function paintChord(c) {
-  setText(els.chordName, (typeof c === "string" && c && c !== "?") ? c : "—");
+let fitted = "";
+function fit() {
+  const ov = $("ov"), card = $("card");
+  const sign = [layout.kind, layout.unit, layout.width, layout.height, $("plate").textContent,
+    $("keybox").hidden ? "" : $("keybox").textContent, $("rail").hidden, $("sub").hidden].join("|");
+  if (sign === fitted) return;
+  fitted = sign;
+  // A card that does not fit its room (a small source, a large ?scale or ?x)
+  // is made smaller, never cut off. Outside a small source it stops at 40%, so
+  // an offset past the edge does not shrink it to nothing.
+  let unit = layout.unit;
+  const floor = layout.kind === "small" ? 0 : unit * 0.4;
+  ov.style.setProperty("--u", unit + "px");
+  for (let pass = 0; pass < 3 && card.offsetHeight; pass++) {
+    const k = Math.min(1, card.clientWidth / Math.max(1, card.scrollWidth - 1),
+      layout.height / card.offsetHeight);
+    if (k >= 1 || unit <= floor) break;
+    unit = Math.max(floor, unit * k);
+    ov.style.setProperty("--u", unit + "px");
+  }
 }
-function tickAge() {
-  if (keyNote) { setText(els.age, keyNote); return; }
-  if (!keyUpdatedAt) { setText(els.age, "อัปเดตล่าสุด —"); return; }
-  const s = Math.max(0, Math.round((Date.now() - keyUpdatedAt) / 1000));
-  setText(els.age, "อัปเดตล่าสุด " + (s < 5 ? "เมื่อสักครู่"
-    : s < 60 ? s + " วินาทีที่แล้ว" : Math.floor(s / 60) + " นาทีที่แล้ว"));
+
+/* ---------------- drawing ---------------- */
+function move(node, frames, ms) {
+  if (!REDUCED) node.animate(frames, { duration: ms, easing: "cubic-bezier(.16,1,.3,1)" });
 }
-setInterval(tickAge, 1000);
-let es = null, esRetry = null;
-function connectEvents() {
-  if (es) { try { es.close(); } catch (_) {} es = null; }
-  es = new EventSource("/api/events");
-  es.onmessage = (ev) => {
-    let d = null;
-    try { d = JSON.parse(ev.data); } catch (_) { return; }
-    if (!d || typeof d !== "object") return;
-    if ("key" in d) paintKey(d.key);
-    if ("tempo" in d) paintTempo(d.tempo);
-    if ("chord" in d) paintChord(d.chord);
+// A changed value that was already on screen rolls in from below.
+function put(node, value, animate) {
+  if (node.textContent === value) return false;
+  const had = node.textContent !== "";
+  node.textContent = value;
+  if (animate && had && value) move(node, [{ opacity: 0, translate: "0 .35em" }, { opacity: 1, translate: "0 0" }], 220);
+  return true;
+}
+function line(node, value, animate) {
+  node.hidden = !value;
+  put(node, value, animate);
+}
+let on = false, shownId = "";
+function visible(value) {
+  const card = $("card");
+  if (value === on) return;
+  on = value;
+  card.getAnimations().forEach((a) => a.cancel());
+  card.style.visibility = value ? "visible" : "hidden";
+  card.style.opacity = value ? "1" : "0";
+  if (value) move(card, [{ opacity: 0, translate: "0 18px" }, { opacity: 1, translate: "0 0" }], 260);
+  else move(card, [{ opacity: 1, visibility: "visible" }, { opacity: 0, visibility: "visible" }], 180);
+}
+function paint(frame) {
+  const v = view(frame);
+  if (!v) { visible(false); shownId = ""; return; }
+  const arriving = !on, another = !arriving && shownId !== v.id;
+  const rolls = !arriving && !another;
+  shownId = v.id;
+  const keybox = $("keybox");
+  keybox.hidden = !v.key;
+  const newKey = put($("name"), v.key, rolls);
+  put($("shift"), v.shiftText, rolls);
+  put($("title"), v.title, false);
+  line($("artist"), OPTIONS.artist ? v.artist : "", false);
+  line($("one"), v.one, rolls);
+  line($("two"), v.two, false);
+  $("dot").hidden = !(v.kind === "live" && (v.one || v.two));
+  // a strip-sized source gives the title the room; the key block says the shift
+  $("sub").hidden = !(v.one || v.two) || (layout.kind === "small" && v.kind === "queue" && !v.busy);
+  $("sub").classList.toggle("busy", v.busy);
+  $("plate").classList.toggle("busy", v.busy);
+  line($("next"), OPTIONS.next ? v.next : "", false);
+  line($("label"), OPTIONS.label, false);
+  $("rail").hidden = !(OPTIONS.time && v.progress !== null);
+  $("fill").style.transform = "scaleX(" + (v.progress || 0) + ")";
+  fit();
+  visible(true);
+  if (another) {
+    move($("plate"), [{ opacity: 0, translate: "-18px 0" }, { opacity: 1, translate: "0 0" }], 260);
+    if (v.key) move(keybox, [{ scale: "1.08" }, { scale: "1" }], 260);
+  } else if (rolls && newKey && v.key) {
+    move(keybox, [{ scale: "1.08" }, { scale: "1" }], 260);
+  }
+}
+
+/* ---------------- the panel's event stream ---------------- */
+let events = null, retry = null, frame = null, lastFrame = 0, openedAt = 0;
+function disconnect() {
+  clearTimeout(retry);
+  retry = null;
+  if (events) { events.close(); events = null; }
+}
+function connect() {
+  disconnect();
+  openedAt = performance.now();
+  events = new EventSource("/api/events");
+  events.onmessage = (message) => {
+    let data = null;
+    try { data = JSON.parse(message.data); } catch (_) { return; }
+    if (!data || typeof data !== "object") return;
+    frame = data;
+    lastFrame = performance.now();
+    paint(frame);
   };
-  es.onerror = () => {
-    try { es.close(); } catch (_) {}
-    es = null;
-    clearTimeout(esRetry);
-    esRetry = setTimeout(connectEvents, 2000);
+  events.onerror = () => {
+    disconnect();
+    retry = setTimeout(connect, 1000);
   };
 }
+// Viewers never see an error: without news from the panel, nothing is drawn.
+setInterval(() => {
+  const now = performance.now();
+  if (frame && now - lastFrame > SILENCE_MS) { frame = null; paint(null); }
+  if (events && now - Math.max(lastFrame, openedAt) > RECONNECT_MS) connect();
+}, 500);
 // A page the browser keeps for "back" must let go of its event stream.
-addEventListener("pagehide", () => {
-  clearTimeout(esRetry);
-  if (es) { es.close(); es = null; }
-});
-addEventListener("pageshow", (e) => { if (e.persisted) connectEvents(); });
-connectEvents();
+addEventListener("pagehide", disconnect);
+addEventListener("pageshow", (e) => { if (e.persisted) connect(); });
+addEventListener("resize", () => { arrange(); paint(frame); });
+arrange();
+document.fonts.addEventListener("loadingdone", () => { fitted = ""; paint(frame); });
+connect();
 </script>
 </body>
 </html>

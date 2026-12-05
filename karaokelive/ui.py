@@ -20,7 +20,10 @@ Routes (all JSON is `application/json; charset=utf-8`):
 * `GET /`             -> the single-file UI in `karaokelive/web/index.html`
 * `GET /fonts/<name>` -> the bundled Thai/Latin font and its licence
 * `GET /api/state`    -> the state dict (includes `demo`: bool,
-  `queue`: list, `now_playing`: dict | None)
+  `queue`: list, `now_playing`: dict | None, `activity`: "queue" | "live" |
+  "idle", `next`: `{"id", "title", "artist"}` of the song after the playing one
+  or null). A playing song carries `original_key` (`{"key", "mode"}` | None)
+  and `pending` (`{"transpose", "key", "mode"}` while that key renders)
 * `POST /api/config`  -> partial config update; 409 while running
 * `POST /api/live {"vocal_level"}` -> the vocal cut of the live sound, 0..1,
   also while it is running
@@ -34,6 +37,13 @@ Routes (all JSON is `application/json; charset=utf-8`):
 * `POST /api/queue/add {"source", "title"?}` -> 200 `{"item": ...}`;
   400 (Thai) on duplicate source or missing file
 * `POST /api/queue/remove {"id"}` -> 200 `{"items": [...]}`
+* `POST /api/queue/edit {"id", "title"?, "artist"?}` -> 200 `{"item": ...}`;
+  an empty title goes back to the file's name. 400 (Thai) for text that cannot
+  be used, 404 unknown id
+* `POST /api/queue/move {"id", "before": id}` or `{"id", "after": id}` -> 200
+  `{"items": [...]}` in the new queue order
+* `POST /api/queue/retry {"id"}` -> 200 `{"item": ...}`: a failed song waits to
+  be separated again, in its place; 409 when it has not failed
 * `POST /api/queue/run` -> starts/reuses the PrerenderWorker, 200
 * `POST /api/queue/play {"id", "vocals"?, "drums"?}` -> playback of a `ready`
   item: four stems via `StemPlayer` (starting at those gains, 0..1), else the
@@ -54,8 +64,8 @@ Routes (all JSON is `application/json; charset=utf-8`):
   with songs, empty, after an error, without devices or without the audio
   library (404 otherwise)
 * `GET /api/events`   -> Server-Sent Events, one frame every 500 ms
-  (payload also carries `now_playing`, `queue_count`, `stems` and the settings
-  another screen may have changed)
+  (payload also carries `now_playing`, `activity`, `next`, `queue_count`,
+  `stems` and the settings another screen may have changed)
 
 Anything else is a 404.
 
@@ -359,11 +369,23 @@ def _error_summary(item) -> str | None:
     return "ดูสาเหตุในรายละเอียด"
 
 
+def _shifted_key(item, shift: int) -> dict | None:
+    """`{"key", "mode"}` of a song `shift` semitones away, if its key is known."""
+    if not (item.key and item.mode):
+        return None
+    try:
+        tonic, _camelot = transpose_key(item.key, item.mode, shift)
+    except ValueError:
+        return None
+    return {"key": tonic, "mode": item.mode}
+
+
 def _item_payload(item) -> dict:
     """The stored part of one queue row; `ControlPanel._row` adds the rest."""
     return {
         "id": item.id,
         "title": item.title,
+        "artist": item.artist,
         "source": item.source,
         "status": item.status,
         "duration_s": item.duration_s,
@@ -833,9 +855,43 @@ class ControlPanel:
 
     # -- state ---------------------------------------------------------
     def snapshot(self) -> dict:
-        """A JSON-serialisable copy of the state dict."""
+        """A JSON-serialisable copy of the state dict, with what viewers see:
+        `activity`, `next` and the playing song's `pending` key.
+        """
         with self._lock:
-            return self.snapshot_locked()
+            state = self.snapshot_locked()
+        now = state["now_playing"]
+        state["activity"] = ("queue" if now else
+                             "live" if state["running"] else "idle")
+        state["next"] = self._next_song(now["id"]) if now else None
+        if now:
+            now["pending"] = self._pending_key(now)
+        return state
+
+    def _next_song(self, now_id: str) -> dict | None:
+        """The next song after `now_id` that is ready to play, going round the
+        queue; the panel picks the same one.
+        """
+        items = self.setlist.items()
+        at = next((n for n, i in enumerate(items) if i.id == now_id), -1)
+        for item in items[at + 1:] + items[:max(at, 0)]:
+            if item.status == "ready" and (item.instrumental
+                                           or self._stem_paths(item)):
+                return {"id": item.id, "title": item.title,
+                        "artist": item.artist}
+        return None
+
+    def _pending_key(self, now: dict) -> dict | None:
+        """The key a render under way will switch the playing song to."""
+        with self._jobs_lock:
+            job = self._jobs.get(now["id"]) or {}
+            wanted = (job.get("semitones")
+                      if job.get("state") == "rendering" else None)
+        if wanted is None or wanted == now.get("transpose"):
+            return None
+        item = self.setlist.get(now["id"])
+        named = item and _shifted_key(item, wanted)
+        return {"transpose": wanted, **(named or {"key": None, "mode": None})}
 
     def _sync_queue(self) -> None:
         """Refresh `state["queue"]` from the setlist (caller need not hold)."""
@@ -1187,6 +1243,65 @@ class ControlPanel:
                 transpose.prune_shifts(item.stems, keep=set())
         self._sync_queue()
         return 200, {"items": self.snapshot()["queue"]}
+
+    def api_queue_edit(self, body: dict) -> tuple[int, dict]:
+        """Rename a queued song: `title`, `artist` or both."""
+        item_id = str(body.get("id") or "").strip()
+        if not item_id:
+            return 400, {"error": "กรุณาระบุรหัสเพลง (id)"}
+        given = {k: body[k] for k in ("title", "artist") if k in body}
+        if not given or not all(isinstance(v, str) for v in given.values()):
+            return 400, {"error": 'ต้องส่ง "title" หรือ "artist" เป็นข้อความ'}
+        try:
+            item = self.setlist.set_details(item_id, **given)
+        except KeyError:
+            return 404, {"error": "ไม่พบเพลงนี้ในคิว"}
+        except ValueError as exc:
+            return 400, {"error": str(exc)}
+        with self._lock:
+            now = self._state.get("now_playing")
+            if isinstance(now, dict) and now.get("id") == item_id:
+                self._state["now_playing"] = {**now, "title": item.title,
+                                              "artist": item.artist}
+        self._sync_queue()
+        return 200, {"item": self._row(item, self._profile())}
+
+    def api_queue_move(self, body: dict) -> tuple[int, dict]:
+        """Move a song `before` or `after` another one."""
+        item_id = str(body.get("id") or "").strip()
+        place = {k: body[k] for k in ("before", "after") if k in body}
+        if (not item_id or len(place) != 1 or item_id in place.values()
+                or not all(isinstance(v, str) and v for v in place.values())):
+            return 400, {"error": ('ต้องส่ง "id" และ "before" หรือ "after" '
+                                   "(รหัสของอีกเพลง) อย่างใดอย่างหนึ่ง")}
+        try:
+            self.setlist.move(item_id, **place)
+        except KeyError:
+            return 404, {"error": "ไม่พบเพลงนี้ในคิว"}
+        self._sync_queue()
+        return 200, {"items": self.snapshot()["queue"]}
+
+    def api_queue_retry(self, body: dict) -> tuple[int, dict]:
+        """Separate a failed song again, keeping its place, name and key."""
+        item_id = str(body.get("id") or "").strip()
+        if not item_id:
+            return 400, {"error": "กรุณาระบุรหัสเพลง (id)"}
+        item = self.setlist.get(item_id)
+        if item is None:
+            return 404, {"error": "ไม่พบเพลงนี้ในคิว"}
+        refused = 409, {"error": "ลองแยกใหม่ได้เฉพาะเพลงที่แยกไม่สำเร็จ"}
+        if item.status != "failed":
+            return refused
+        if "://" not in item.source and not os.path.isfile(item.source):
+            return 400, {"error": f"ไม่พบไฟล์เพลง: {item.source}"}
+        try:
+            item = self.setlist.retry(item_id)
+        except KeyError:
+            return 404, {"error": "ไม่พบเพลงนี้ในคิว"}
+        except ValueError:
+            return refused
+        self._sync_queue()
+        return 200, {"item": self._row(item, self._profile())}
 
     def api_queue_run(self) -> tuple[int, dict]:
         """Start the pre-render worker (reused while it is alive)."""
@@ -1605,6 +1720,8 @@ class ControlPanel:
                     "running": False,
                     "error": None,
                     "now_playing": {"id": item.id, "title": item.title,
+                                    "artist": item.artist,
+                                    "original_key": _shifted_key(item, 0),
                                     "position_s": 0.0,
                                     "duration_s": duration_s,
                                     "transpose": shift},
@@ -2360,7 +2477,8 @@ class _PanelHandler(BaseHTTPRequestHandler):
                         "/api/live", "/api/demo",
                         "/api/queue/add", "/api/queue/remove",
                         "/api/queue/run", "/api/queue/play", "/api/queue/stop",
-                        "/api/queue/transpose",
+                        "/api/queue/transpose", "/api/queue/edit",
+                        "/api/queue/move", "/api/queue/retry",
                         "/api/playback", "/api/panic"):
             self._refuse(404, "ไม่พบเส้นทางนี้ (404)")
             return
@@ -2392,6 +2510,12 @@ class _PanelHandler(BaseHTTPRequestHandler):
             code, obj = panel.api_queue_play(body)
         elif path == "/api/queue/transpose":
             code, obj = panel.api_queue_transpose(body)
+        elif path == "/api/queue/edit":
+            code, obj = panel.api_queue_edit(body)
+        elif path == "/api/queue/move":
+            code, obj = panel.api_queue_move(body)
+        elif path == "/api/queue/retry":
+            code, obj = panel.api_queue_retry(body)
         elif path == "/api/playback":
             code, obj = panel.api_playback(body)
         elif path == "/api/panic":
@@ -2435,6 +2559,8 @@ class _PanelHandler(BaseHTTPRequestHandler):
                     "tempo": st["tempo"],
                     "chord": st["chord"],
                     "running": st["running"],
+                    "activity": st["activity"],
+                    "next": st["next"],
                     "error": st["error"],
                     "latency_ms": st["latency_ms"],
                     "now_playing": st.get("now_playing"),

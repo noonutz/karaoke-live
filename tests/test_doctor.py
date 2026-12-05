@@ -14,9 +14,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from karaokelive import cli, doctor
+import numpy as np
+
+from karaokelive import audio_io, cli, doctor
 from karaokelive.doctor import (CHECKS, Check, CommandResult, Context, Outcome,
                                 render_report, run_checks, run_command)
+from karaokelive.setlist import Setlist, default_state_dir
 
 BY_ID = {check.id: check for check in CHECKS}
 
@@ -163,7 +166,7 @@ class StepTests(_Base):
 
     def test_mac_steps_skip_elsewhere(self):
         for check_id in ("homebrew", "devices", "live", "latency", "range",
-                         "hardware"):
+                         "unplug", "hardware"):
             with self.subTest(check=check_id):
                 outcome, tools = self.run_one(check_id, system="Linux")
                 self.assertEqual(outcome.status, "SKIP")
@@ -241,6 +244,115 @@ class QueueStepTests(_Base):
         self.assertEqual(len(tools.calls), 1)
 
 
+def _stand_in_panel(case: _Base, log: str = "", state=lambda: None):
+    """Patches that let a step "run" the panel without starting one."""
+    path = case.dir / "stand-in-server.log"
+    path.write_text(log, encoding="utf-8")
+
+    @contextlib.contextmanager
+    def panel(_ctx, _name, demo=True):
+        yield "http://127.0.0.1:1", None, path
+
+    patches = contextlib.ExitStack()
+    patches.enter_context(mock.patch.object(doctor, "_panel", panel))
+    patches.enter_context(mock.patch.object(doctor, "_fetch",
+                                            return_value="200"))
+    patches.enter_context(mock.patch.object(
+        doctor, "_panel_state", side_effect=lambda _base: state()))
+    return patches
+
+
+class OwnSongStepTests(_Base):
+    def setUp(self):
+        super().setUp()
+        self.song = self.dir / "my song.wav"
+        audio_io.save(self.song, np.zeros((48000, 2), np.float32), 48000, 16)
+
+    def tools(self, mine: str):
+        def reply(argv):
+            if argv[-3:-1] == ["queue", "add"]:
+                return 0, "เพิ่มเข้าคิว: my song (abc12345)"
+            if argv[-2:] == ["queue", "list"]:
+                return 0, ("[พร้อม] doctor-sample (ffff0000) 0:16\n"
+                           f"[{mine}] my song (abc12345) 0:01")
+            return 0, "ok"
+
+        return reply
+
+    def test_it_reports_the_time_and_key_and_asks_how_it_sounds(self):
+        rows = {"queue": [{"id": "abc12345", "key_label": "A minor"}]}
+        with _stand_in_panel(self, state=lambda: rows):
+            outcome, tools = self.run_one(
+                "own-song", self.tools("พร้อม"), with_ml=True,
+                ask=_answers(str(self.song), "", "n", "ร้องยังดัง"))
+        self.assertEqual(outcome.status, "FAIL")
+        for wanted in ("แยกเพลงยาว 0:01", "A minor", "ร้องยังดัง"):
+            self.assertIn(wanted, outcome.actual)
+        for call, env in zip(tools.calls, tools.envs):
+            if "queue" in call:  # never the user's own queue
+                self.assertTrue(Path(env["HOME"]).is_relative_to(
+                    self.dir.resolve()))
+
+    def test_another_ready_song_does_not_hide_that_this_one_failed(self):
+        outcome, _ = self.run_one("own-song", self.tools("ผิดพลาด"),
+                                  with_ml=True, ask=_answers(str(self.song)))
+        self.assertEqual(outcome.status, "FAIL")
+
+    def test_no_file_no_separation(self):
+        for typed, wanted in (("s", "SKIP"), ("", "SKIP"),
+                              (str(self.dir / "nowhere.mp3"), "FAIL")):
+            with self.subTest(typed=typed):
+                outcome, tools = self.run_one("own-song", with_ml=True,
+                                              ask=_answers(typed))
+                self.assertEqual(outcome.status, wanted)
+                self.assertFalse(any("queue" in c for c in tools.calls))
+
+
+class UnplugStepTests(_Base):
+    def test_the_test_song_is_ready_to_play_without_demucs(self):
+        ctx = Context(self.dir, system="Darwin")
+        stems = doctor._unplug_stems(self.dir / "unplug", seconds=1.0)
+        env = ctx.environment(isolated=True)
+        added = ctx.runner([sys.executable, "-c", doctor._ADD_READY_SONG,
+                            *stems], timeout=60, env=env)
+        self.assertEqual(added.exit_code, 0, added.output)
+        with mock.patch.dict(os.environ, env):
+            [item] = Setlist(path=default_state_dir() / "setlist.json").items()
+        self.assertEqual((item.title, item.status, sorted(item.stems)),
+                         ("doctor-unplug", "ready",
+                          ["bass", "drums", "other", "vocals"]))
+
+    def unplug(self, after: list[dict], log: str = "") -> Outcome:
+        playing = {"now_playing": {"position_s": 1.0}, "error": None}
+        states = iter([playing, *after])
+        with _stand_in_panel(self, log, state=lambda: next(states)), \
+                mock.patch.object(doctor, "_unplug_stems",
+                                  return_value=["a", "b", "c", "d"]), \
+                mock.patch.object(doctor.time, "sleep"):
+            outcome, _ = self.run_one("unplug",
+                                      ask=_answers("", "", "", "", "y", ""))
+        return outcome
+
+    def test_a_thai_message_and_a_yes_pass(self):
+        outcome = self.unplug([{"now_playing": None, "error": None},
+                               {"now_playing": None, "error": "เล่นเสียงไม่ได้"}])
+        self.assertEqual(outcome.status, "PASS", outcome.actual)
+        self.assertIn("แผงแจ้ง: เล่นเสียงไม่ได้", outcome.actual)
+
+    def test_a_panel_stuck_without_a_word_fails_whatever_was_answered(self):
+        stuck = {"now_playing": {"position_s": 7.5}, "error": None}
+        outcome = self.unplug([stuck, stuck])
+        self.assertEqual(outcome.status, "FAIL")
+        self.assertIn("ตำแหน่งไม่ขยับ", outcome.actual)
+
+    def test_a_traceback_fails(self):
+        moving = [{"now_playing": {"position_s": p}, "error": None}
+                  for p in (5.0, 7.0)]
+        outcome = self.unplug(moving, log="Traceback (most recent call last):")
+        self.assertEqual(outcome.status, "FAIL")
+        self.assertIn("traceback", outcome.actual)
+
+
 class UnreachablePanelTests(_Base):
     def test_the_report_keeps_what_the_server_said(self):
         def tools(argv):
@@ -248,8 +360,10 @@ class UnreachablePanelTests(_Base):
                 return 0, "[พร้อม] doctor-sample (abc) 0:16"
             return 0, "ok"
 
+        song = self.dir / "song.wav"
+        audio_io.save(song, np.zeros((4800, 2), np.float32), 48000, 16)
         steps = (("obs", {}, _no_questions),
-                 ("queue", {"with_ml": True}, _answers("")))
+                 ("own-song", {"with_ml": True}, _answers(str(song))))
         with socket.socket() as taken:
             taken.bind(("127.0.0.1", 0))  # `karaokelive ui` cannot have it
             port = taken.getsockname()[1]

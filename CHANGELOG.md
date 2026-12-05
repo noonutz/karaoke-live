@@ -4,6 +4,36 @@ The notable changes to karaoke-live. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-04
+
+### Changed
+
+- **A new OBS overlay**: a card in a corner with the key on a yellow block, the song's name, the artist, the next song and the position. Nothing is drawn while nothing is on, or after the panel has been silent for 3 seconds. Make the Browser Source the size of your canvas, 1920×1080 or 1080×1920; a smaller source, such as the old 1000×200 strip, gets a compact card without the artist, the next song and the position.
+- `?scale`, `?simple` and `?label` still work; the label is now a line inside the card. The Camelot code and the age of the last reading are no longer on the overlay (the panel and `karaokelive key` still report the Camelot code).
+- Retrying a failed song keeps its place in the queue, its name and its wanted key; it used to be removed and added again at the end.
+- `karaokelive doctor` separates the synthetic song without asking anything first.
+
+### Added
+
+- A song's title can be changed and an artist added, in the song's sheet under แก้ชื่อเพลงและศิลปิน. The artist shows in the panel, on the overlay and in `queue list`.
+- A song can be played next, or moved up and down the list. Waiting songs are separated in the order of the list.
+- Overlay options for the corner and distance (`?pos`, `?x`, `?y`) and for leaving things out (`?next=0`, `?time=0`, `?bpm=0`, `?chord=0`).
+- `POST /api/queue/edit`, `/api/queue/move` and `/api/queue/retry`. The panel's state and event stream say what is on (`activity`) and what comes next (`next`), and, for a queued song, its artist, its original key and the key being prepared.
+- `karaokelive doctor` steps for `demucs` on a song of your own and for unplugging the audio device while a song plays.
+
+### Fixed
+
+- On a short screen, such as a 375×667 phone or a 900×650 window, the controls of the song and the next one fit without scrolling.
+- With a loop running, the loop button's label is no longer cut off in a window about 900 pixels wide.
+
+### Known limitations
+
+- The overlay passed its browser check in headless Chrome 127 (Chrome for Testing 127.0.6533.119, the major version OBS 32 uses) and Chrome 159 on Linux, but has not been tried inside OBS. The panel changes were not tried on a real phone, in Safari or in Firefox.
+- The unplugging step of `doctor`, and `demucs` on a real song, have not been run on a Mac or with a real device; tests use stand-ins.
+- On a 375×667 or 390×664 phone, while an error banner shows above the queue, the next song's row is partly hidden until you close the banner; the playing song's controls stay in view.
+- Going back to 0.2.x keeps your queue, but the artists you typed are lost once 0.2.x saves it.
+- The hardware items under 0.1.0 are still not verified.
+
 ## [0.2.1] - 2026-12-04
 
 ### Security
@@ -90,6 +120,7 @@ The first tagged release.
 - Shifts near an octave (±12) are lower quality: a short hit can move by up to about 15 ms (centre of energy) and sound processed. Figures are in [docs/GUIDE.md](https://github.com/noonutz/karaoke-live/blob/v0.1.0/docs/GUIDE.md#changing-the-key).
 - The live engines cannot change key in real time; only files and queued songs can be shifted.
 
+[0.3.0]: https://github.com/noonutz/karaoke-live/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/noonutz/karaoke-live/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/noonutz/karaoke-live/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/noonutz/karaoke-live/releases/tag/v0.1.0

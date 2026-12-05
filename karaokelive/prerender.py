@@ -302,7 +302,7 @@ def auto_shift(song_low: float, song_high: float, profile: Profile) -> int:
 
 
 class PrerenderWorker(threading.Thread):
-    """Drain a `Setlist` in the background, one item at a time, newest last.
+    """Drain a `Setlist` in the background, one item at a time, in queue order.
 
     `separator` is `(source, out_dir) -> stems dict or instrumental path`
     and defaults to `separate_file`; pass a stub in tests. Its `out_dir` is the

@@ -83,6 +83,9 @@ h1{font-size:28px;line-height:1.35;font-weight:700;overflow:hidden;text-overflow
 .tag{font-size:13px;font-weight:700;background:var(--cream);color:var(--pen);border-radius:999px;padding:2px 12px;white-space:nowrap}
 .playing .tag,.station.on .tag{background:var(--yellow)}
 .title .more{margin-left:auto;background:transparent;flex:none}
+.by{font-weight:500;color:var(--ink2);margin-left:10px}
+.by:empty{display:none}
+h1 .by{font-size:.72em}
 .sign{display:grid;grid-template-columns:auto auto auto auto minmax(0,1fr);align-items:center;column-gap:16px;background:var(--floor);border-radius:14px;padding:4px 20px;min-height:100px}
 .from{grid-column:1;font-size:26px;color:var(--ink2);font-weight:500;white-space:nowrap}
 .sign>svg.i{grid-column:2;width:34px;height:34px;color:var(--cream)}
@@ -140,6 +143,7 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 li.next .row{border-color:var(--cream)}
 .row .n{flex:1;min-width:0}
 .row b{display:block;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .by{font-size:14px;margin-left:8px}
 .meta{display:flex;gap:10px;align-items:center;color:var(--ink2);font-size:14px;white-space:nowrap;overflow:hidden;min-width:0}
 .meta>span{overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;min-width:0}
 .meta .nexttag{background:var(--cream);color:var(--pen);font-weight:700;border-radius:999px;padding:0 9px;font-size:12px;flex:none}
@@ -232,7 +236,15 @@ select{height:48px;border-radius:12px;border:1px solid var(--line);background:va
 .danger{color:var(--coral);border-color:var(--coral);background:transparent;flex:none}
 .danger.armed{background:var(--stop);border-color:var(--stop-edge);color:#fff}
 .sheetbody>.go,.sheetbody>.wide{flex:none}
+/* what folds open in a sheet says so */
+.sheetbody summary::after{content:"";width:8px;height:8px;flex:none;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);margin-left:4px}
+.sheetbody details[open]>summary::after{transform:translateY(2px) rotate(225deg)}
 #songDetails dt{color:var(--ink2);font-size:13px;margin-top:8px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#sheetEdit,#songDetails{flex:none}
+#editForm input{flex:none;width:100%}
+#editForm label{margin-top:4px}
+#editForm .wide{margin-top:4px}
 a{color:var(--yellow);text-underline-offset:3px}
 
 @media (min-width:900px) and (max-width:1150px){
@@ -246,6 +258,9 @@ a{color:var(--yellow);text-underline-offset:3px}
   .deck .toggle{min-height:48px;flex-direction:row;gap:8px}
   .deck .toggle:first-of-type{grid-column:2}
   .hint{display:none}
+  /* the looped bars go under the loop button's name */
+  #btnLoop{flex-wrap:wrap;align-content:center;row-gap:3px}
+  #loopSpan{flex-basis:100%;text-align:center}
   .live .sign{grid-template-columns:auto auto minmax(0,1fr)}
   .live .fit{grid-column:1/-1}
 }
@@ -324,7 +339,9 @@ a{color:var(--yellow);text-underline-offset:3px}
 }
 /* a tall phone has room to show a long song name whole */
 @media (max-width:899px) and (min-height:760px){
-  .station h1,#songSheet .sheethead h2{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.4}
+  .station h1>span:first-child,#songSheet .sheethead h2{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.4}
+  .station h1{white-space:normal}
+  .station h1 .by{display:block;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.35}
 }
 /* a short phone screen, or one with the browser's own bars: keep the next song in view */
 @media (max-height:700px) and (max-width:899px){
@@ -343,6 +360,32 @@ a{color:var(--yellow);text-underline-offset:3px}
   .toggle{min-height:44px}
   .progress{font-size:12px;line-height:1.2}
   .row{min-height:56px}
+  /* live sound fits without scrolling: devices beside their button, and only
+     what needs saying */
+  #liveNote.minor,#limiter:not(.active){display:none}
+  body.live-view .view,body.live-view aside{gap:6px}
+  .live.station{padding-bottom:8px}
+  #liveNote{line-height:1.3}
+  .panel{padding:8px 12px}
+  .meterline+.meterline{margin-top:2px}
+  #limiter{margin-top:2px;line-height:1.3}
+  #devicePanel{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center}
+  #devicePanel dl.facts{grid-template-columns:auto minmax(0,1fr);gap:0 10px;font-size:13px;line-height:1.5}
+  #devicePanel dd:nth-of-type(-n+2){grid-column:auto}
+  #devicePanel button{width:84px;margin:0;padding:4px 8px;white-space:normal;line-height:1.3;font-size:14px;align-self:stretch}
+}
+/* a short wide window: the next song's whole row stays in view */
+@media (min-width:900px) and (max-height:700px){
+  header{height:60px}
+  #banner{margin-top:6px;padding:4px 4px 4px 14px}
+  main{padding-top:10px;padding-bottom:10px}
+  #line{gap:6px}
+  .station{padding:8px 16px 10px;gap:6px}
+  .sign{min-height:0;padding-top:2px;padding-bottom:4px}
+  .to{font-size:52px;line-height:1.18}
+  .deck .go{min-height:56px}
+  .toggle{min-height:56px}
+  .live .sign{min-height:104px}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none !important;transition:none !important}
@@ -363,6 +406,8 @@ a{color:var(--yellow);text-underline-offset:3px}
 <symbol id="i-mute" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"><path d="M44 96H76L128 52V204L76 160H44ZM164 100L220 156M220 100L164 156"/></symbol>
 <symbol id="i-loop" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"><path d="M72 188H64A32 32 0 0 1 32 156V104A32 32 0 0 1 64 72H200M176 44L204 72L176 100M184 68H192A32 32 0 0 1 224 100V152A32 32 0 0 1 192 184H56M80 156L52 184L80 212"/></symbol>
 <symbol id="i-next" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"><path d="M56 128H200M144 72L200 128L144 184"/></symbol>
+<symbol id="i-up" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"><path d="M128 200V56M64 120L128 56L192 120"/></symbol>
+<symbol id="i-down" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"><path d="M128 56V200M64 136L128 200L192 136"/></symbol>
 <symbol id="i-warn" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"><path d="M128 40L228 212H28ZM128 104V148M128 180V181"/></symbol>
 <symbol id="i-check" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"><path d="M48 136L100 188L212 76"/></symbol>
 <symbol id="i-x" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"><path d="M64 64L192 192M192 64L64 192"/></symbol>
@@ -400,7 +445,7 @@ a{color:var(--yellow);text-underline-offset:3px}
         <div class="dot" aria-hidden="true"></div>
         <article class="station" aria-labelledby="songTitle">
           <div class="title">
-            <h1 id="songTitle"></h1>
+            <h1 id="songTitle"><span></span> <span class="by"></span></h1>
             <span class="tag" id="songTag"></span>
             <button type="button" class="icon more" id="stationMore" aria-haspopup="dialog" aria-label="ตัวเลือกของเพลงนี้"><svg class="i" aria-hidden="true"><use href="#i-dots"/></svg></button>
           </div>
@@ -485,7 +530,7 @@ a{color:var(--yellow);text-underline-offset:3px}
     <section class="panel" id="devicePanel" hidden>
       <h2>อุปกรณ์ที่ใช้</h2>
       <dl class="facts"><dt>รับเข้า</dt><dd id="factIn">—</dd><dt>เล่นออก</dt><dd id="factOut">—</dd><dt>วิธีตัด</dt><dd id="factEngine">—</dd><dt>ความหน่วง</dt><dd id="factLatency">—</dd></dl>
-      <button type="button" id="btnDevices" aria-haspopup="dialog">เปลี่ยนอุปกรณ์</button>
+      <button type="button" id="btnDevices" aria-haspopup="dialog">เปลี่ยน<wbr>อุปกรณ์</button>
     </section>
     <section class="panel" id="rangePanel">
       <h2 id="rangeTitle">ช่วงเสียงเพลงนี้กับของคุณ</h2>
@@ -578,6 +623,7 @@ a{color:var(--yellow);text-underline-offset:3px}
   </div>
   <div class="sheetbody">
     <p class="note" id="sheetStatus"></p>
+    <p class="block warnline" id="sheetProblem" role="status" hidden></p>
     <div class="block" id="sheetKeys">
       <p class="bigkey" id="sheetKey"></p>
       <p id="sheetFit"></p>
@@ -590,6 +636,25 @@ a{color:var(--yellow);text-underline-offset:3px}
     </div>
     <button type="button" class="go" id="sheetPlay"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>เล่นเพลงนี้</button>
     <button type="button" class="wide" id="sheetRetry"><svg class="i" aria-hidden="true"><use href="#i-loop"/></svg>ลองแยกใหม่</button>
+    <div class="block" id="sheetOrder">
+      <h3>ลำดับในคิว</h3>
+      <p id="orderWhere" aria-live="polite"></p>
+      <button type="button" class="wide" id="sheetNext"><svg class="i" aria-hidden="true"><use href="#i-next"/></svg><span>เล่นเป็นเพลงถัดไป</span></button>
+      <div class="pair">
+        <button type="button" id="moveUp"><svg class="i" aria-hidden="true"><use href="#i-up"/></svg>เลื่อนขึ้น</button>
+        <button type="button" id="moveDown"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg>เลื่อนลง</button>
+      </div>
+    </div>
+    <details id="sheetEdit">
+      <summary>แก้ชื่อเพลงและศิลปิน</summary>
+      <form class="block" id="editForm">
+        <label for="editTitle">ชื่อเพลง</label>
+        <input type="text" id="editTitle" maxlength="200" autocomplete="off" spellcheck="false" placeholder="ว่างไว้ = ใช้ชื่อไฟล์">
+        <label for="editArtist">ศิลปิน</label>
+        <input type="text" id="editArtist" maxlength="200" autocomplete="off" spellcheck="false" placeholder="ไม่ระบุก็ได้">
+        <button type="submit" class="wide">บันทึกชื่อ</button>
+      </form>
+    </details>
     <details id="songDetails">
       <summary>รายละเอียด</summary>
       <dl><dt>ที่อยู่ไฟล์</dt><dd><code id="sheetSource"></code></dd><dt id="sheetErrorName">ข้อความผิดพลาด</dt><dd><pre id="sheetError"></pre></dd></dl>
@@ -709,10 +774,45 @@ function nextAfter(id) {
 }
 function focusSong() {
   if (S.now) {
-    return byId(S.now.id) || { id: S.now.id, title: S.now.title, status: "ready", transpose: S.now.transpose };
+    return byId(S.now.id) || { id: S.now.id, title: S.now.title, artist: S.now.artist, status: "ready", transpose: S.now.transpose };
   }
   const kept = byId(S.cursor);
   return playable(kept) ? kept : (S.queue.find(playable) || null);
+}
+
+/* The songs under the card, as shown: the one that plays next right under it,
+   even when others that are not ready yet come between, then the rest of the
+   queue from where the card's song stands. "" marks going back to the start. */
+function lineOrder(song) {
+  const at = song ? S.queue.findIndex((i) => i.id === song.id) : -1;
+  const next = song ? nextAfter(song.id) : null;
+  const rest = (list) => list.filter((i) => !next || i.id !== next.id).map((i) => i.id);
+  const ids = (next ? [next.id] : []).concat(rest(S.queue.slice(at + 1)));
+  const earlier = rest(at > 0 ? S.queue.slice(0, at) : []);
+  if (earlier.length) ids.push("", ...earlier);
+  return { ids, next };
+}
+/* Where a song under the card can move, as `/api/queue/move` takes it; a move
+   that would change nothing on screen is null. `soon` (play next) is false when
+   the song already is, and null when the card has no song to follow. */
+function moves(id) {
+  const song = focusSong();
+  const { ids, next } = lineOrder(song);
+  const shown = ids.filter(Boolean);
+  const at = shown.indexOf(id);
+  if (at < 0 || (song && song.id === id)) return null;
+  const isNext = !!next && next.id === id;
+  const above = shown[at - 1];
+  const stuck = !!next && above === next.id && !playable(byId(id));
+  const below = isNext ? shown.slice(at + 1).find((other) => playable(byId(other))) : shown[at + 1];
+  let soon = null;
+  if (song) {
+    const follows = S.queue[(S.queue.findIndex((i) => i.id === song.id) + 1) % S.queue.length];
+    soon = isNext || follows.id === id ? false : { after: song.id };
+  }
+  return { at: at + 1, of: shown.length, soon,
+    up: above && !stuck ? { before: above } : null,
+    down: below ? { after: below } : null };
 }
 
 /* ---------------- talking to the panel ---------------- */
@@ -943,9 +1043,58 @@ async function removeSong(id) {
   return true;
 }
 async function retrySong(item) {
-  if (!(await removeSong(item.id))) return;
-  const added = await act("/api/queue/add", { source: item.source, title: item.title }, "เพิ่มเพลงกลับไม่ได้");
-  if (added.ok) await runQueue();
+  const reply = await act("/api/queue/retry", { id: item.id }, "ลองแยกใหม่ไม่ได้");
+  if (reply.ok) await runQueue(); else refreshQueue();
+}
+// The page behind an open sheet cannot be read, so the sheet says it too.
+function sheetSaid(message) {
+  text($("sheetProblem"), message ? summary(message) : "");
+  show($("sheetProblem"), !!message);
+}
+let moving = false;
+async function moveSong(kind, button) {
+  const id = S.sheetId;
+  const plan = moves(id);
+  if (!plan || !plan[kind] || moving) return;
+  const song = focusSong();
+  if (!S.now && song) S.cursor = song.id;  // the card keeps its song
+  moving = true;
+  const reply = await act("/api/queue/move", Object.assign({ id }, plan[kind]), "ย้ายเพลงไม่ได้");
+  moving = false;
+  sheetSaid(reply.ok ? "" : S.problem);
+  if (reply.ok) {
+    S.queue = reply.data.items;
+    const item = byId(id);
+    if (kind === "soon") {
+      if ($("songSheet").open && S.sheetId === id) $("songSheet").close();
+      if (item) announce(item.title + (playable(item) ? " เป็นเพลงถัดไปแล้ว" : " อยู่ลำดับถัดไปแล้ว จะเล่นได้เมื่อพร้อม"));
+    } else if ($("songSheet").open) {
+      paintSheet();
+      // A button that just reached the end cannot keep the keyboard.
+      if (button.disabled) (button === $("moveUp") ? $("moveDown") : $("moveUp")).focus();
+    }
+  }
+  render();
+  refreshQueue();
+}
+async function saveNames() {
+  const id = S.sheetId;
+  const reply = await act("/api/queue/edit",
+    { id, title: $("editTitle").value, artist: $("editArtist").value }, "บันทึกชื่อไม่ได้");
+  if (S.sheetId !== id) return;
+  sheetSaid(reply.ok ? "" : S.problem);
+  if (!reply.ok) return;
+  S.queue = S.queue.map((i) => (i.id === id ? reply.data.item : i));
+  fillNames(reply.data.item);
+  $("sheetEdit").open = false;
+  $("sheetEdit").querySelector("summary").focus();
+  announce("บันทึกชื่อแล้ว " + reply.data.item.title);
+  render();
+  refreshQueue();
+}
+function fillNames(item) {
+  $("editTitle").value = item.title || "";
+  $("editArtist").value = item.artist || "";
 }
 
 /* ---------------- sheets ---------------- */
@@ -958,6 +1107,9 @@ function openSheet(dialog) {
 function openSong(id) {
   S.sheetId = id;
   $("songDetails").open = false;
+  $("sheetEdit").open = false;
+  sheetSaid("");
+  fillNames(byId(id) || {});
   disarm();
   paintSheet();
   openSheet($("songSheet"));
@@ -1059,12 +1211,18 @@ function paintLine() {
   paintRows(song);
 }
 
+function paintName(box, item) {
+  const [name, by] = box.children;
+  text(name, item.title || item.id);
+  text(by, item.artist || "");
+  const whole = (item.title || "") + (item.artist ? " — " + item.artist : "");
+  if (box.title !== whole) box.title = whole;
+}
 function paintStation(song) {
   const playing = !!(S.now && S.now.id === song.id);
   const station = $("station");
   station.classList.toggle("playing", playing);
-  text($("songTitle"), song.title || song.id);
-  $("songTitle").title = song.title || "";
+  paintName($("songTitle"), song);
   text($("songTag"), playing ? "กำลังเล่น" : "พร้อมเล่น");
 
   const shift = song.transpose || 0;
@@ -1204,7 +1362,9 @@ function makeRow(id) {
   dot.setAttribute("aria-hidden", "true");
   const row = el("div", "row");
   const words = el("div", "n");
-  words.append(el("b"), el("div", "meta"));
+  const name = el("b");
+  name.append(el("span"), document.createTextNode(" "), el("span", "by"));
+  words.append(name, el("div", "meta"));
   const go = el("button", "rowplay");
   go.type = "button";
   go.append(icon("play"), document.createTextNode("เล่น"));
@@ -1222,16 +1382,7 @@ function makeRow(id) {
   return li;
 }
 function paintRows(song) {
-  const at = song ? S.queue.findIndex((i) => i.id === song.id) : -1;
-  const after = S.queue.slice(at + 1);
-  const before = at > 0 ? S.queue.slice(0, at) : [];
-  const next = song ? nextAfter(song.id) : null;
-  // The song that plays next sits right under the card, even when others that
-  // are not ready yet, or the start of the queue, come between.
-  const rest = (list) => list.filter((i) => !next || i.id !== next.id).map((i) => i.id);
-  const order = (next ? [next.id] : []).concat(rest(after));
-  const earlier = rest(before);
-  if (earlier.length) order.push("", ...earlier);
+  const { ids: order, next } = lineOrder(song);
   for (const [id, li] of rows) {
     if (!order.includes(id)) { li.remove(); rows.delete(id); }
   }
@@ -1247,8 +1398,7 @@ function paintRows(song) {
     const isNext = !!next && next.id === id;
     const cls = rowState(item, isNext);
     if (li.className !== cls) li.className = cls;
-    text(li.querySelector("b"), item.title || item.id);
-    li.querySelector("b").title = item.title || "";
+    paintName(li.querySelector("b"), item);
     const parts = metaParts(item, isNext);
     const meta = li.querySelector(".meta");
     const sign = JSON.stringify(parts);
@@ -1356,6 +1506,7 @@ function paintLive() {
   const note = fixed ? "วิธีเลือกข้างเดียวเล่นแต่ข้างดนตรี จึงไม่มีระดับให้ปรับ"
     : ceiling < 100 ? "วิธีตัดเสียงกลางตัดได้ถึง 85% เพื่อไม่ให้เสียงหายเมื่อฟังแบบโมโน" : "";
   show($("liveNote"), !!note);
+  $("liveNote").classList.toggle("minor", !fixed);  // dropped on a short phone
   text($("liveNote"), note);
 }
 function levelFor(name) {
@@ -1456,7 +1607,17 @@ function paintSheet() {
   text($("sheetSong"), item.title || item.id);
   const status = playing ? "กำลังเล่นอยู่" : item.status === "ready" ? "พร้อม" + (item.duration_s ? " · ยาว " + time(item.duration_s) : "")
     : metaParts(item, false).filter(([k]) => k !== "mini" && k !== "icon").map(([, c]) => [].concat(c).join("")).join(" · ");
-  text($("sheetStatus"), status);
+  text($("sheetStatus"), item.artist ? item.artist + " · " + status : status);
+  const plan = moves(item.id);
+  show($("sheetOrder"), !!(plan && (plan.up || plan.down || plan.soon)));
+  if (plan) {
+    text($("orderWhere"), "ตำแหน่งในรายการ: " + plan.at + " จาก " + plan.of);
+    show($("sheetNext"), plan.soon !== null);
+    enable($("sheetNext"), !!plan.soon);
+    text($("sheetNext").querySelector("span"), plan.soon === false ? "อยู่ลำดับถัดไปแล้ว" : "เล่นเป็นเพลงถัดไป");
+    enable($("moveUp"), !!plan.up);
+    enable($("moveDown"), !!plan.down);
+  }
   const can = transposable(item);
   show($("sheetKeys"), can);
   if (can) {
@@ -1553,6 +1714,10 @@ $("sheetUp").addEventListener("click", () => shiftBy(byId(S.sheetId), 1));
 $("sheetAuto").addEventListener("click", () => toggleAuto(byId(S.sheetId)));
 $("sheetPlay").addEventListener("click", () => { $("songSheet").close(); play(S.sheetId); });
 $("sheetRetry").addEventListener("click", () => { const item = byId(S.sheetId); $("songSheet").close(); if (item) retrySong(item); });
+$("sheetNext").addEventListener("click", (e) => moveSong("soon", e.currentTarget));
+$("moveUp").addEventListener("click", (e) => moveSong("up", e.currentTarget));
+$("moveDown").addEventListener("click", (e) => moveSong("down", e.currentTarget));
+$("editForm").addEventListener("submit", (e) => { e.preventDefault(); saveNames(); });
 $("sheetRemove").addEventListener("click", () => {
   const button = $("sheetRemove");
   if (!button.classList.contains("armed")) {
