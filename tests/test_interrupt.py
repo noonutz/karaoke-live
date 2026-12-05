@@ -382,7 +382,13 @@ class ProcessStopTests(unittest.TestCase):
                 began = time.monotonic()
                 for _ in range(times):
                     if process.poll() is None:
-                        (os.killpg if group else os.kill)(process.pid, number)
+                        try:
+                            (os.killpg if group else os.kill)(process.pid, number)
+                        except PermissionError:
+                            # macOS refuses to signal a group whose members
+                            # have all exited but are not reaped yet.
+                            if process.poll() is None:
+                                raise
                     time.sleep(0.01)
                 out, err = process.communicate(timeout=30)
                 self.assertLess(time.monotonic() - began, 5.0)
